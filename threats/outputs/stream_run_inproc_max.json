@@ -1,0 +1,19 @@
+{
+  "transport": "InProcessBus",
+  "target_rate": 0.0,
+  "events": 229723,
+  "wall_s": 22.06,
+  "throughput_eps": 10413,
+  "latency_ms": {
+    "p50": 11036.95,
+    "p95": 16424.4,
+    "p99": 16524.73,
+    "max": 16599.84
+  },
+  "mean_batch": 499.4,
+  "processing_ms_per_batch_p50": 36.34,
+  "alerts": 2267,
+  "window_alerts": 92,
+  "bootstrap_s": 14.7,
+  "bootstrap_events": 669971
+}

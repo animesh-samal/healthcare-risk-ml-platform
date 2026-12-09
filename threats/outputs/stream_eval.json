@@ -1,0 +1,140 @@
+{
+  "split": {
+    "train_events": 448694,
+    "valid_events": 157950,
+    "test_events": 229723
+  },
+  "thresholds": {
+    "clf": 0.014922239921277614,
+    "iforest": 0.6405230513110087,
+    "precision_target": 0.95,
+    "anomaly_budget": 0.002
+  },
+  "training_seconds": {
+    "classifier": 7.4,
+    "iforest": 1.1
+  },
+  "batch_scoring_events_per_s": 74723,
+  "event_metrics": {
+    "n_events": 229723,
+    "n_attack_events": 12880,
+    "clf_auprc": 0.9834811783673859,
+    "clf_auroc": 0.9989365966340303,
+    "iforest_auprc": 0.9564116712843492,
+    "iforest_auroc": 0.995253569624736,
+    "rules_precision": 0.9894077278830374,
+    "rules_recall": 0.5149068322981366,
+    "clf_precision": 0.9647737883032,
+    "clf_recall": 0.8824534161490684,
+    "iforest_precision": 1.0,
+    "iforest_recall": 0.05737577639751553,
+    "combined_precision": 0.9593180283592168,
+    "combined_recall": 0.8824534161490684
+  },
+  "alerts": {
+    "alerts": 2267,
+    "alerts_true": 1846,
+    "alerts_false": 421,
+    "days": 4.0,
+    "alert_precision": 0.814,
+    "false_alerts_per_day": 105.1,
+    "false_alerts_by_source": {
+      "classifier": 356,
+      "rule": 65
+    }
+  },
+  "per_type_recall": [
+    {
+      "label": "account_takeover",
+      "events": 178,
+      "rule_recall": 0.68,
+      "clf_recall": 1.0,
+      "anomaly_recall": 0.09,
+      "alert_recall": 1.0
+    },
+    {
+      "label": "credential_stuffing",
+      "events": 7062,
+      "rule_recall": 0.642,
+      "clf_recall": 1.0,
+      "anomaly_recall": 0.043,
+      "alert_recall": 1.0
+    },
+    {
+      "label": "fraud_ring_billing",
+      "events": 322,
+      "rule_recall": 0.537,
+      "clf_recall": 1.0,
+      "anomaly_recall": 0.463,
+      "alert_recall": 1.0
+    },
+    {
+      "label": "insider_snooping",
+      "events": 266,
+      "rule_recall": 0.801,
+      "clf_recall": 0.898,
+      "anomaly_recall": 0.0,
+      "alert_recall": 0.898
+    },
+    {
+      "label": "password_spray",
+      "events": 2052,
+      "rule_recall": 0.772,
+      "clf_recall": 1.0,
+      "anomaly_recall": 0.131,
+      "alert_recall": 1.0
+    },
+    {
+      "label": "residential_proxy_stuffing",
+      "events": 3000,
+      "rule_recall": 0.001,
+      "clf_recall": 0.505,
+      "anomaly_recall": 0.0,
+      "alert_recall": 0.505
+    }
+  ],
+  "campaigns": [
+    {
+      "attack_type": "account_takeover",
+      "campaigns": 15,
+      "detected": 15,
+      "median_min_to_detect": 0.0,
+      "max_min_to_detect": 0.0
+    },
+    {
+      "attack_type": "credential_stuffing",
+      "campaigns": 3,
+      "detected": 3,
+      "median_min_to_detect": 0.04,
+      "max_min_to_detect": 0.06
+    },
+    {
+      "attack_type": "fraud_ring_billing",
+      "campaigns": 2,
+      "detected": 2,
+      "median_min_to_detect": 0.0,
+      "max_min_to_detect": 0.0
+    },
+    {
+      "attack_type": "insider_snooping",
+      "campaigns": 2,
+      "detected": 2,
+      "median_min_to_detect": 0.25,
+      "max_min_to_detect": 0.5
+    },
+    {
+      "attack_type": "password_spray",
+      "campaigns": 2,
+      "detected": 2,
+      "median_min_to_detect": 0.0,
+      "max_min_to_detect": 0.0
+    },
+    {
+      "attack_type": "residential_proxy_stuffing",
+      "campaigns": 2,
+      "detected": 2,
+      "median_min_to_detect": 0.09,
+      "max_min_to_detect": 0.17
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+resources:
+  jobs:
+    # Full refresh + retrain: ingest -> silver -> ref -> features -> train x3 -> champion scoring -> SQL views.
+    hcmp_training_pipeline:
+      name: hcmp_training_pipeline
+      description: Bronze/silver/gold refresh, monthly feature snapshots, LightGBM training with champion/challenger, batch scoring.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 3 1 * ?"     # 03:00 on the 1st of each month
+        timezone_id: America/New_York
+        pause_status: PAUSED
+      email_notifications:
+        on_failure: ["${var.notify_email}"]
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: index_dates, default: "monthly:2025-07-01:2026-07-01"}
+        - {name: data_end_date, default: "2026-09-30"}
+        - {name: train_last_date, default: "2026-04-01"}
+        - {name: test_date, default: "2026-07-01"}
+        - {name: scoring_date, default: "2026-07-01"}
+        - {name: experiment_root, default: "${var.experiment_root}"}
+      job_clusters:
+        - job_cluster_key: ml
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            num_workers: ${var.num_workers}
+            data_security_mode: SINGLE_USER      # Unity Catalog + ML runtime
+            spark_conf:
+              spark.sql.session.timeZone: UTC
+      tasks:
+        - task_key: setup_uc
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/00_setup_unity_catalog.py}
+        - task_key: bronze_ingest
+          depends_on: [{task_key: setup_uc}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/01_bronze_ingest.py}
+        - task_key: silver
+          depends_on: [{task_key: bronze_ingest}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/02_silver.py}
+        - task_key: reference_tables
+          depends_on: [{task_key: setup_uc}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/03_reference_tables.py}
+        - task_key: gold_features
+          depends_on: [{task_key: silver}, {task_key: reference_tables}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/04_gold_features.py}
+        - task_key: train_ip90
+          depends_on: [{task_key: gold_features}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/05_train.py, base_parameters: {target: ip90}}
+        - task_key: train_ed90
+          depends_on: [{task_key: gold_features}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/05_train.py, base_parameters: {target: ed90}}
+        - task_key: train_cost90
+          depends_on: [{task_key: gold_features}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/05_train.py, base_parameters: {target: cost90}}
+        - task_key: batch_score
+          depends_on: [{task_key: train_ip90}, {task_key: train_ed90}, {task_key: train_cost90}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/06_batch_score.py}
+        - task_key: gold_views
+          depends_on: [{task_key: batch_score}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../sql/gold_views.sql}
+            parameters: {catalog: "{{job.parameters.catalog}}"}
+
+    # Weekly scoring with the current champions; no retraining.
+    hcmp_batch_scoring:
+      name: hcmp_batch_scoring
+      description: Ingest new files, rebuild silver, build the scoring-date snapshot and score with @champion models.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 5 ? * MON"   # Mondays 05:00
+        timezone_id: America/New_York
+        pause_status: PAUSED
+      email_notifications:
+        on_failure: ["${var.notify_email}"]
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: scoring_date, default: "2026-07-01"}
+        - {name: models, default: "ip90,ed90,cost90"}
+      job_clusters:
+        - job_cluster_key: ml
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            num_workers: ${var.num_workers}
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.sql.session.timeZone: UTC
+      tasks:
+        - task_key: bronze_ingest
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/01_bronze_ingest.py}
+        - task_key: silver
+          depends_on: [{task_key: bronze_ingest}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/02_silver.py}
+        - task_key: batch_score
+          depends_on: [{task_key: silver}]
+          job_cluster_key: ml
+          notebook_task: {notebook_path: ../notebooks/06_batch_score.py}
+        - task_key: gold_views
+          depends_on: [{task_key: batch_score}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../sql/gold_views.sql}
+            parameters: {catalog: "{{job.parameters.catalog}}"}

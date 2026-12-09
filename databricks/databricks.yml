@@ -1,0 +1,50 @@
+# Databricks Asset Bundle for the care-management risk platform.
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev
+#   databricks bundle run      -t dev hcmp_training_pipeline
+bundle:
+  name: hcmp_care_mgmt
+
+include:
+  - resources/*.yml
+
+sync:
+  include: [src/**, notebooks/**, sql/**]
+  exclude: [tests/**]
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for all layers
+    default: healthcare_ml
+  spark_version:
+    description: ML runtime (ships LightGBM, MLflow and databricks-feature-engineering)
+    default: 16.4.x-cpu-ml-scala2.12
+  node_type_id:
+    description: Worker type. AWS i3.xlarge / Azure Standard_D4ds_v5 / GCP n2-highmem-4
+    default: i3.xlarge
+  num_workers:
+    default: 2
+  warehouse_id:
+    description: SQL warehouse for the gold views task (lookup by name)
+    lookup:
+      warehouse: "Serverless Starter Warehouse"
+  notify_email:
+    description: Failure alerts
+    default: care-mgmt-mlops@example.com
+  experiment_root:
+    default: /Shared/healthcare_ml
+
+targets:
+  dev:
+    mode: development          # prefixes job names with [dev <user>] and pauses schedules
+    default: true
+    variables:
+      catalog: healthcare_ml_dev
+      num_workers: 1
+  prod:
+    mode: production
+    variables:
+      catalog: healthcare_ml
+    # ASSUMPTION: prod deploys run as a service principal; set its application id here.
+    # run_as:
+    #   service_principal_name: 00000000-0000-0000-0000-000000000000

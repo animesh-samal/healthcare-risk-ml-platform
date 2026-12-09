@@ -1,0 +1,26 @@
+# Databricks Asset Bundle resource. UNTESTED in a workspace. Not included in the bundle yet.
+# Scoring is owned by the Databricks thread's hcmp_batch_scoring job (databricks/resources/jobs.yml),
+# so this job only does: monitor -> retrain trigger (trains + gated promote only if a rule fires)
+# -> redeploy the serving endpoint. It runs weekly after scoring.
+# Uses the bundle's ${var.catalog} (healthcare_ml_dev in dev, healthcare_ml in prod).
+resources:
+  jobs:
+    care_mgmt_monitor_retrain_weekly:
+      name: care-mgmt-monitor-retrain-weekly
+      schedule: {quartz_cron_expression: "0 0 7 ? * MON", timezone_id: "America/New_York"}
+      tasks:
+        - task_key: monitor
+          spark_python_task:
+            python_file: ../mlops/databricks/run_module.py
+            parameters: ["mlops.monitor", "--task", "ip90"]
+        - task_key: retrain_trigger
+          depends_on: [{task_key: monitor}]
+          spark_python_task:
+            python_file: ../mlops/databricks/run_module.py
+            parameters: ["mlops.retrain", "--task", "ip90"]
+        - task_key: redeploy_endpoint
+          depends_on: [{task_key: retrain_trigger}]
+          spark_python_task:
+            python_file: ../mlops/databricks/run_module.py
+            parameters: ["mlops.databricks.serving_endpoint", "--task", "ip90"]
+      # env for all tasks: MLOPS_TARGET=databricks, MLOPS_UC_CATALOG=${var.catalog}

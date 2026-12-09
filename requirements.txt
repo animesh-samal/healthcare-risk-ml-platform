@@ -1,0 +1,6 @@
+# Dashboard dependencies (Streamlit Community Cloud installs these). Other modules: see mlops/, models/, threats/ requirements.
+streamlit==1.68.0   # tested version
+plotly>=5.20
+pandas>=2.0
+numpy>=1.26
+pyarrow>=14

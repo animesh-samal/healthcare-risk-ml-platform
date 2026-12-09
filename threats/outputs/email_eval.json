@@ -1,0 +1,243 @@
+{
+  "results": [
+    {
+      "set": "random_split",
+      "n": 4000,
+      "n_malicious": 1141,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.015389996502273523,
+      "macro_f1": 0.9850169076744677
+    },
+    {
+      "set": "family_held_out_mean_of_5",
+      "n": 6026,
+      "n_malicious": 1619,
+      "auprc": 0.9809416587138067,
+      "auprc_sd": 0.042591621283284746,
+      "recall_malicious": 1.0,
+      "recall_malicious_sd": 0.0,
+      "benign_fpr": 0.36815938584179053,
+      "benign_fpr_sd": 0.15584997633719633,
+      "macro_f1": 0.7786602416054664,
+      "macro_f1_sd": 0.06832392579381186
+    },
+    {
+      "set": "novel_attacks",
+      "n": 2595,
+      "n_malicious": 450,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.010256410256410256
+    },
+    {
+      "set": "random_split_lgbm_struct_only",
+      "n": 4000,
+      "n_malicious": 1141,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.015389996502273523
+    }
+  ],
+  "family_held_out_runs": [
+    {
+      "set": "family_held_out_0",
+      "n": 6049,
+      "n_malicious": 1618,
+      "auprc": 0.9999568358881659,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.5612728503723764,
+      "macro_f1": 0.7252045677352413,
+      "held_out_families": [
+        "b_eft_confirm",
+        "b_claim_status",
+        "b_colleague",
+        "b_password_reset",
+        "p_mailbox_quota",
+        "e_eft_change",
+        "m_fax",
+        "c_coding_audit"
+      ]
+    },
+    {
+      "set": "family_held_out_1",
+      "n": 6085,
+      "n_malicious": 1649,
+      "auprc": 0.9047514576808675,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.5144274120829576,
+      "macro_f1": 0.7111750319218167,
+      "held_out_families": [
+        "b_eft_confirm",
+        "b_member_inquiry",
+        "b_it_notice",
+        "b_esign",
+        "p_benefits",
+        "e_eft_change",
+        "m_invoice_iso",
+        "c_coding_audit"
+      ]
+    },
+    {
+      "set": "family_held_out_2",
+      "n": 5840,
+      "n_malicious": 1571,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.24877020379479972,
+      "macro_f1": 0.7539630999658871,
+      "held_out_families": [
+        "b_webinar",
+        "b_password_reset",
+        "b_it_notice",
+        "b_vendor_invoice",
+        "p_portal_login",
+        "e_payroll_divert",
+        "m_remit_html",
+        "c_subscription"
+      ]
+    },
+    {
+      "set": "family_held_out_3",
+      "n": 6096,
+      "n_malicious": 1627,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.26113224434996646,
+      "macro_f1": 0.8466987337149943,
+      "held_out_families": [
+        "b_eft_confirm",
+        "b_colleague",
+        "b_password_reset",
+        "b_newsletter",
+        "p_secure_message",
+        "e_eft_change",
+        "m_fax",
+        "c_subscription"
+      ]
+    },
+    {
+      "set": "family_held_out_4",
+      "n": 6062,
+      "n_malicious": 1634,
+      "auprc": 1.0,
+      "recall_malicious": 1.0,
+      "benign_fpr": 0.2551942186088528,
+      "macro_f1": 0.8562597746893934,
+      "held_out_families": [
+        "b_esign",
+        "b_eft_confirm",
+        "b_clearinghouse",
+        "b_prior_auth",
+        "p_mailbox_quota",
+        "e_eft_change",
+        "m_invoice_iso",
+        "c_coding_audit"
+      ]
+    }
+  ],
+  "novel_recall_by_family": {
+    "n_device_code": 1.0,
+    "n_polished_vec": 1.0,
+    "n_quishing": 1.0
+  },
+  "novel_recall_by_family_lgbm_struct": {
+    "n_device_code": 0.48,
+    "n_polished_vec": 1.0,
+    "n_quishing": 1.0
+  },
+  "per_class": {
+    "random_split": {
+      "bec_payment": {
+        "precision": 0.9485714285714286,
+        "recall": 1.0,
+        "f1-score": 0.9736070381231672,
+        "support": 332.0
+      },
+      "benign": {
+        "precision": 1.0,
+        "recall": 0.9846100034977264,
+        "f1-score": 0.9922453295734931,
+        "support": 2859.0
+      },
+      "callback_phish": {
+        "precision": 0.9685534591194969,
+        "recall": 1.0,
+        "f1-score": 0.9840255591054313,
+        "support": 154.0
+      },
+      "credential_phish": {
+        "precision": 0.9516129032258065,
+        "recall": 1.0,
+        "f1-score": 0.9752066115702479,
+        "support": 413.0
+      },
+      "malware": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 242.0
+      },
+      "accuracy": 0.989,
+      "macro avg": {
+        "precision": 0.9737475581833465,
+        "recall": 0.9969220006995453,
+        "f1-score": 0.9850169076744677,
+        "support": 4000.0
+      },
+      "weighted avg": {
+        "precision": 0.9895247690055936,
+        "recall": 0.989,
+        "f1-score": 0.9890918001470643,
+        "support": 4000.0
+      }
+    },
+    "family_held_out": {
+      "bec_payment": {
+        "precision": 0.15793413173652696,
+        "recall": 1.0,
+        "f1-score": 0.2727860374919198,
+        "support": 422.0
+      },
+      "benign": {
+        "precision": 1.0,
+        "recall": 0.43872714962762355,
+        "f1-score": 0.6098823529411764,
+        "support": 4431.0
+      },
+      "callback_phish": {
+        "precision": 0.6714031971580817,
+        "recall": 1.0,
+        "f1-score": 0.8034006376195537,
+        "support": 378.0
+      },
+      "credential_phish": {
+        "precision": 0.8867102396514162,
+        "recall": 1.0,
+        "f1-score": 0.9399538106235565,
+        "support": 407.0
+      },
+      "malware": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 411.0
+      },
+      "accuracy": 0.5888576624235411,
+      "macro avg": {
+        "precision": 0.743209513709205,
+        "recall": 0.8877454299255246,
+        "f1-score": 0.7252045677352413,
+        "support": 6049.0
+      },
+      "weighted avg": {
+        "precision": 0.9130979797746234,
+        "recall": 0.5888576624235411,
+        "f1-score": 0.6471732609766775,
+        "support": 6049.0
+      }
+    }
+  },
+  "n_train_emails": 17000,
+  "champion_threshold": 0.006576963265771238
+}
