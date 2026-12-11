@@ -1,0 +1,97 @@
+<!--{"id": "problem", "num": 1, "part": "Part I · The world and the language", "title": "The problem: finding who needs help before they need a hospital", "toc": "The problem", "blurb": "Before any code, the business. What a health plan is, what a claim looks like, why five percent of people drive half the cost, and the four questions our models answer.", "chips": ["Health insurance basics", "Claims, ICD-10, LOINC", "Risk scores", "No code in this chapter"]}-->
+<div class="wrap">
+<p class="lede">Imagine a town of 5,000 people who all share one big piggy bank for doctor bills. Each month everyone pays in a little. When someone gets sick, the piggy bank pays the hospital. Now imagine you run that piggy bank, and you notice that about 250 people use half the money every year, often for hospital stays that a phone call from a nurse might have prevented. Who are those 250 people <em>next</em> year? That question is the whole project.</p>
+
+<h2>Health plans, members and care managers</h2>
+<p>The piggy bank is a <dfn tabindex="0" data-tip="An organisation (insurer, government programme or employer) that pays for its members' medical care. Also called a payer.">health plan</dfn>, also called a <em>payer</em>. The people it covers are <em>members</em>. Our synthetic plan has three kinds of members, named after real US programmes: <b>MEDICAID</b> (low-income adults), <b>MAPD</b> (Medicare Advantage with drug coverage, mostly people over 65) and <b>DSNP</b> (people who qualify for both). You do not need to memorise these; they matter only because the model uses <code>plan_type</code> as a feature.</p>
+<p>Plans employ <dfn tabindex="0" data-tip="Usually a nurse or social worker who phones high-risk members, checks medications, books follow-ups and arranges help at home.">care managers</dfn>. A care manager can make maybe 15 to 30 meaningful calls a day. With thousands of members, the hard part is not making calls, it is choosing whom to call. That choice is a ranking problem, and ranking is what machine learning is good at.</p>
+
+<figure class="panel">
+<svg viewBox="0 0 760 250" role="img" aria-label="Bar showing 5 percent of members account for about half of cost">
+<text x="20" y="30" class="t-h">Healthcare cost is extremely concentrated</text>
+<text x="20" y="54" class="t-s">Share of members (top bar) versus share of total cost (bottom bar), typical of real health plans</text>
+<rect x="20" y="80" width="36" height="46" rx="6" fill="#e8452c"/><rect x="58" y="80" width="140" height="46" rx="6" fill="#f39a3c"/><rect x="200" y="80" width="540" height="46" rx="6" fill="#172557" stroke="#2a3a75"/>
+<text x="24" y="108" class="t-s" style="fill:#fff">5%</text><text x="66" y="108" class="t-s dark">next 20%</text><text x="214" y="108" class="t-s">the other 75% of members</text>
+<rect x="20" y="150" width="360" height="46" rx="6" fill="#e8452c"/><rect x="382" y="150" width="250" height="46" rx="6" fill="#f39a3c"/><rect x="634" y="150" width="106" height="46" rx="6" fill="#172557" stroke="#2a3a75"/>
+<text x="30" y="178" class="t-h">about 50% of cost</text><text x="392" y="178" class="t-h dark">about 30%</text><text x="644" y="178" class="t-s">about 20%</text>
+<text x="20" y="228" class="t-s">The red slice is who care management wants to find early. Rough shape of published US spending data, not our synthetic data.</text>
+</svg>
+<figcaption><b>Why rank at all?</b> If cost were spread evenly, calling a random member would help as much as calling anyone. Because it is concentrated, a good ranking multiplies the value of every call.</figcaption>
+</figure>
+
+<h2>What a claim is</h2>
+<p>Every time a member sees a doctor, visits the emergency department or stays in hospital, the provider sends the plan a bill called a <dfn tabindex="0" data-tip="A bill from a provider to the health plan describing a service: who, when, where, why (diagnosis codes), what was done, and how much.">claim</dfn>. Claims are the plan's main source of truth about its members. Our generator writes three kinds:</p>
+<div class="grid">
+<div class="card"><h4>OP · outpatient</h4><p>An office visit. Cheap, frequent, and the place where vitals (blood pressure, weight) get measured.</p></div>
+<div class="card"><h4>ED · emergency department</h4><p>An ER visit. Some are true emergencies, some are a sore throat at 2 am because there was no other option.</p></div>
+<div class="card"><h4>IP · inpatient</h4><p>A hospital stay of one or more nights. Rare, expensive, and the event we most want to prevent.</p></div>
+</div>
+<p>A claim carries codes that a computer can count. The most important are:</p>
+<table class="stack">
+<thead><tr><th>Code system</th><th>What it describes</th><th>Example from our data</th></tr></thead>
+<tbody>
+<tr><td>ICD-10-CM</td><td>Diagnoses: why the person was seen</td><td><code>I50.22</code> chronic systolic heart failure</td></tr>
+<tr><td>ICD-10-PCS</td><td>Procedures done in hospital</td><td><code>02703ZZ</code> a heart artery procedure</td></tr>
+<tr><td>LOINC</td><td>Which lab test a result belongs to</td><td><code>2160-0</code> creatinine (kidney function)</td></tr>
+<tr><td>Discharge status</td><td>Where the patient went after a stay</td><td><code>01</code> home, <code>03</code> skilled nursing facility</td></tr>
+</tbody></table>
+
+<h2>The six raw tables</h2>
+<p>Everything starts as six CSV files in <code>data/raw/</code>. Think of them as six spreadsheets that share a key column, <code>member_id</code>, the way a school might keep separate sheets for students, grades and attendance, all keyed by student number.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 300" role="img" aria-label="Diagram of the six raw tables connected by member_id and claim_id">
+
+<rect x="290" y="110" width="180" height="80" rx="14" fill="#3b4fd8"/><text x="380" y="144" text-anchor="middle" class="t-h">members</text><text x="380" y="166" text-anchor="middle" class="t-s" style="fill:#e0e5ff">5,000 rows · age, sex</text>
+<rect x="20" y="20" width="200" height="70" rx="12" class="bx"/><text x="34" y="48" class="t-h">enrollment</text><text x="34" y="70" class="t-s">5,000 · plan, start date</text>
+<rect x="540" y="20" width="200" height="70" rx="12" class="bx"/><text x="554" y="48" class="t-h">claims_header</text><text x="554" y="70" class="t-s">62,076 · one row per bill</text>
+<rect x="540" y="210" width="200" height="70" rx="12" class="bx"/><text x="554" y="238" class="t-h">claims_dx</text><text x="554" y="260" class="t-s">127,851 · diagnosis codes</text>
+<rect x="20" y="210" width="200" height="70" rx="12" class="bx"/><text x="34" y="238" class="t-h">labs</text><text x="34" y="260" class="t-s">48,372 · LOINC results</text>
+<rect x="290" y="230" width="180" height="60" rx="12" class="bx"/><text x="304" y="256" class="t-h">vitals</text><text x="304" y="276" class="t-s">258,352 · BP, BMI…</text>
+<path class="ar" d="M290 130L222 70"/><path class="ar" d="M470 130L538 70"/><path class="ar" d="M290 175L222 235"/><path class="ar" d="M380 190V228"/><path class="ar" d="M640 92V206"/>
+<text x="648" y="155" class="t-m">claim_id</text><text x="236" y="98" class="t-m">member_id</text>
+</svg>
+<figcaption><b>Row counts are real</b>, taken from the files in the repository. claims_dx links to claims_header through <code>claim_id</code>; everything else links through <code>member_id</code>.</figcaption>
+</figure>
+
+<h2>The four questions we predict</h2>
+<p>A <dfn tabindex="0" data-tip="What the model tries to predict. Also called the label, outcome or y.">target</dfn> is the thing a model predicts. Our models predict four, each useful to a different team:</p>
+<div class="grid">
+<div class="card"><div class="big">30 days</div><h4>Readmission</h4><p>After a hospital discharge, will the member be back in hospital (unplanned) within 30 days? Used for post-discharge calls.</p></div>
+<div class="card"><div class="big">90 days</div><h4>Inpatient admission</h4><p>Will this member be admitted to hospital in the next 90 days? The main outreach ranking.</p></div>
+<div class="card"><div class="big">90 days</div><h4>ER visit</h4><p>Will they visit the emergency department? Many visits are avoidable with a same-day clinic.</p></div>
+<div class="card"><div class="big">12 months</div><h4>Cost</h4><p>How much will the plan pay for this member over the next year? Used for budgeting and programme design.</p></div>
+</div>
+
+<h2>Clinical scores we reuse</h2>
+<p>Doctors and actuaries invented risk scores long before machine learning. They are simple, trusted and make excellent features and baselines. You will meet them again in Chapter 5.</p>
+<table class="stack">
+<thead><tr><th>Score</th><th>Where it comes from</th><th>In one sentence</th></tr></thead>
+<tbody>
+<tr><td>Charlson Comorbidity Index</td><td>Mary Charlson and colleagues, 1987</td><td>Adds points for serious long-term conditions (heart failure 1, metastatic cancer 6) to estimate how sick someone is overall.</td></tr>
+<tr><td>CMS-HCC risk score</td><td>US Medicare, used to pay plans</td><td>Maps diagnoses to "Hierarchical Condition Categories", each with a cost weight; the sum predicts next year's cost.</td></tr>
+<tr><td>LACE index</td><td>van Walraven et al., 2010</td><td><b>L</b>ength of stay, <b>A</b>cuity (emergency admit), <b>C</b>omorbidity, <b>E</b>R visits: a 0 to 19 readmission score.</td></tr>
+<tr><td>HOSPITAL score</td><td>Donzé et al., 2013</td><td>Seven discharge facts (low <b>H</b>aemoglobin, <b>O</b>ncology, low <b>S</b>odium, <b>P</b>rocedure, and so on) that predict avoidable readmission.</td></tr>
+<tr><td>NYU ED algorithm</td><td>Billings et al., NYU Wagner</td><td>For each ER diagnosis, the probability the visit was non-emergent or treatable in primary care.</td></tr>
+</tbody></table>
+
+@@co analogy Think of it like this
+<p>A clinical score is a recipe card written by an expert: "two points if the stay was over a week". A machine-learning model is a chef who tasted 50,000 meals and learned their own recipe. In this project the chef is allowed to read the expert's recipe cards too, and we always check whether the chef actually beats the card. Sometimes it barely does, and saying so honestly is part of the job.</p>
+@@end
+
+<h2>Where the platform fits in a real plan</h2>
+<ol class="steps">
+<li><b>Data lands.</b> Claims, labs and enrollment files arrive daily or weekly from many systems.</li>
+<li><b>Data engineering</b> cleans them and builds a feature table "as of" a date, without peeking at the future.</li>
+<li><b>Models</b> score every member: probability of admission, readmission, ER visit, expected cost.</li>
+<li><b>Explanations</b> say why: "two admissions this year, oxygen saturation 91%, new heart-failure code".</li>
+<li><b>Care managers</b> work a ranked list in a dashboard and record outreach.</li>
+<li><b>MLOps</b> watches the models: is the data drifting, are they still accurate, are they fair across groups, is it time to retrain?</li>
+</ol>
+<p>Every one of those steps is a chapter in this book. Next, the language that all of it is written in.</p>
+
+@@res Watch and read
+@@d https://www.cms.gov/medicare/payment/medicare-advantage-rates-statistics/risk-adjustment | CMS: risk adjustment | The official home of the HCC model that our hcc_risk_score imitates.
+@@d https://www.icd10data.com/ | ICD-10 code browser | Look up any diagnosis code you meet in the data, for example I50.22.
+@@d https://loinc.org/ | LOINC | The universal catalogue of lab test codes.
+@@end
+</div>

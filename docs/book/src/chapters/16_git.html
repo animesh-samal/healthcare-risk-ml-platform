@@ -1,0 +1,130 @@
+<!--{"id": "git", "num": 16, "part": "Part VI · Shipping", "title": "Git, GitHub and getting it online", "toc": "Git, GitHub & hosting", "blurb": "Code that lives on one laptop dies with that laptop. Learn how Git records history, how branches and pull requests let people work safely in parallel, what must never be committed, and how one push puts the dashboard and this book on the web.", "chips": ["Commits and branches", "Pull requests", ".gitignore and secrets", "Continuous deployment", "GitHub Pages"]}-->
+<div class="wrap">
+<p class="lede">Every chapter so far produced files: scripts, data, models, a dashboard. This chapter is about keeping those files safe, sharing them, and putting them online. The tools are Git, which records history, and GitHub, which hosts it and builds collaboration on top.</p>
+
+<h2>What Git is</h2>
+@@co history A bit of history
+<p>In 2005 the Linux kernel project lost free access to its version-control tool, BitKeeper. Linus Torvalds, who created Linux, started writing a replacement in April 2005; within days it could track its own source code and named it Git (British slang for an unpleasant person; he joked he names all his projects after himself). His goals were speed, a distributed design, and strong protection against corrupted history. Within a decade Git had become the standard almost everywhere. GitHub launched in 2008 to host Git repositories with a friendly website, and Microsoft bought it in 2018.</p>
+@@end
+<p>Git is a <b>version-control system</b>: it keeps every saved version of every file in a project, who changed what, when, and why. If you have ever had files named <code>report_final_v2_REALLY_final.docx</code>, Git is the cure.</p>
+<p>The unit of history is the <b>commit</b>: a snapshot of the whole project at one moment, with a message and a pointer to the commit before it. Each commit is named by a <b>hash</b>, a 40-character fingerprint computed from its contents (shortened in practice, like <code>f7bfa7e</code>). Change one byte anywhere in history and every later hash changes, which is why history is very hard to tamper with silently. Chapter 5's hashing for train/test splits uses the same idea.</p>
+
+<h2>The three places your work lives</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 230" role="img" aria-label="Working folder, staging area, local repository, remote on GitHub, with add, commit, push and pull arrows">
+<rect x="20" y="40" width="160" height="90" rx="14" fill="#5b6cf0"/><text x="36" y="70" class="t-h">working folder</text><text x="36" y="94" class="t-s">the files you edit</text>
+<rect x="210" y="40" width="160" height="90" rx="14" fill="#4fc1c6"/><text x="226" y="70" class="t-h dark">staging area</text><text x="226" y="94" class="t-s dark">changes picked for</text><text x="226" y="110" class="t-s dark">the next commit</text>
+<rect x="400" y="40" width="160" height="90" rx="14" fill="#f7e463"/><text x="416" y="70" class="t-h dark">local repository</text><text x="416" y="94" class="t-s dark">all commits, in .git/</text>
+<rect x="590" y="40" width="150" height="90" rx="14" fill="#e8452c"/><text x="606" y="70" class="t-h">remote (GitHub)</text><text x="606" y="94" class="t-s">shared copy</text>
+<path class="ar" d="M182 85H206"/><path class="ar" d="M372 85H396"/><path class="ar" d="M562 85H586"/>
+<text x="176" y="160" class="t-m">git add</text><text x="356" y="160" class="t-m">git commit</text><text x="548" y="160" class="t-m">git push</text>
+<path class="ar" d="M660 134C660 200 120 200 100 136"/><text x="330" y="216" class="t-m">git pull (fetch others' commits and merge them in)</text>
+</svg>
+<figcaption><b>Why a staging area?</b> It lets you commit some changes and not others, so each commit is one tidy, explainable step.</figcaption>
+</figure>
+@@code bash the everyday loop
+git status                         # what changed?
+git add docs/book/                 # stage these changes
+git commit -m "Add the tech book"  # save a snapshot with a message
+git push                           # send commits to GitHub
+git pull                           # bring down others' commits
+git log --oneline                  # read the history
+@@end
+
+<h2>Branches and merging</h2>
+<p>A <b>branch</b> is a movable label pointing at a commit. <code>main</code> is the official line. To try something without disturbing <code>main</code>, you create a new branch, commit there, and later <b>merge</b> it back. Branches cost almost nothing in Git, so people make one for every feature or fix. <b>HEAD</b> is Git's name for "the branch you are on right now".</p>
+<div class="widget" data-w="git"></div>
+@@new
+<p><b>An analogy:</b> <code>main</code> is the published edition of a textbook. A branch is a photocopy where an author drafts a new chapter. Readers of the published edition are not disturbed. When the chapter is ready and reviewed, it is merged into the next edition. If two authors edited the same sentence differently, Git cannot guess which is right and reports a <b>merge conflict</b>; a person picks the final wording.</p>
+@@end
+
+<h2>Pull requests: review before merge</h2>
+<p>A <b>pull request</b> (PR) is GitHub's way of saying "please merge my branch into main". It shows the exact changes line by line (the <b>diff</b>), lets teammates comment on specific lines, and runs automatic checks. Only after review is the branch merged. This book itself arrived in this repository as a pull request from a feature branch.</p>
+<ol class="steps">
+<li>Create a branch: <code>git switch -c add-tech-book</code>.</li>
+<li>Commit your work in small, well-described steps.</li>
+<li>Push the branch: <code>git push -u origin add-tech-book</code>. <code>-u</code> remembers the link so later pushes need no arguments.</li>
+<li>On GitHub, open a pull request from that branch into <code>main</code>, describe what and why.</li>
+<li>Reviewers comment; you push fixes to the same branch; the PR updates itself.</li>
+<li>Merge. Delete the branch. <code>main</code> now contains the work, with its full history.</li>
+</ol>
+@@pro
+<h4>Habits that make history useful</h4>
+<ul>
+<li><b>Commit messages</b> in the imperative ("Add RateMonitor warm-up", not "added stuff"): they read like instructions the commit performs.</li>
+<li><b>Merge vs rebase vs squash.</b> A merge commit keeps both lines of history; rebase replays your commits on top of <code>main</code> for a straight line; squash-merge folds a PR into one commit. Teams pick a convention. Never rewrite history that others have already pulled.</li>
+<li><b>Protect main.</b> Branch protection rules on GitHub can require a PR, a review and passing checks before anything reaches <code>main</code>.</li>
+<li><b>Author identity.</b> Commits record <code>user.name</code> and <code>user.email</code> from <code>git config</code>. GitHub offers a private <code>…@users.noreply.github.com</code> address so your personal email is not published in a public repository's history; this repository uses one.</li>
+</ul>
+@@end
+
+<h2>What must never be committed</h2>
+<p>Git remembers everything forever, which is wonderful for code and terrible for mistakes. A password committed once stays in history even after you delete the file, and public repositories are scanned by bots within minutes. The defence is a file called <code>.gitignore</code> listing patterns Git should never track. Ours, abridged:</p>
+@@code text .gitignore
+# Python
+__pycache__/
+.venv/
+
+# MLflow tracking stores and run artifacts (regenerated by the pipelines)
+mlruns/
+*.db
+
+# Large or regenerable outputs
+threats/data/
+threats/artifacts/
+*.joblib
+*.pkl
+
+# Secrets and local config
+.env
+*.env
+.databrickscfg
+@@end
+<div class="grid">
+<div class="card"><h4>Regenerable files</h4><p>Caches, virtual environments, MLflow stores, 50 MB event logs. Scripts can rebuild them, so storing them only bloats the repository.</p></div>
+<div class="card"><h4>Secrets</h4><p><code>.env</code> files and <code>.databrickscfg</code> hold tokens and passwords. They live only on your machine or in a secrets manager.</p></div>
+<div class="card"><h4>Model binaries</h4><p><code>*.joblib</code> and <code>*.pkl</code> are pickled Python objects; models belong in the MLflow registry (Chapter 10). Loading an untrusted pickle can also run arbitrary code.</p></div>
+</div>
+@@co tip If you ever commit a secret
+<p>Assume it is stolen. <b>Revoke and replace the secret first</b> (new token, new password), then clean the history. Deleting the file in a new commit is not enough, because the old commit still contains it.</p>
+@@end
+
+<h2>From a push to a live website</h2>
+<p><b>Continuous integration and deployment</b> (CI/CD) means machines automatically test and release your code whenever it changes, instead of a person copying files to a server. This project uses the simplest possible version, provided by the hosting services themselves:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 220" role="img" aria-label="A push to main on GitHub triggers Streamlit Community Cloud to redeploy the dashboard and GitHub Pages to publish the book">
+<rect x="20" y="80" width="140" height="60" rx="12" fill="#5b6cf0"/><text x="36" y="106" class="t-h">git push</text><text x="36" y="126" class="t-s">to main</text>
+<path class="ar" d="M162 110H216"/>
+<rect x="220" y="70" width="170" height="80" rx="14" fill="#e8452c"/><text x="238" y="102" class="t-h">GitHub repo</text><text x="238" y="124" class="t-s">healthcare-risk-</text><text x="238" y="140" class="t-s">ml-platform</text>
+<path class="ar" d="M392 96L470 52"/><path class="ar" d="M392 124L470 168"/>
+<rect x="476" y="20" width="264" height="64" rx="12" fill="#4fc1c6"/><text x="492" y="46" class="t-h dark">Streamlit Community Cloud</text><text x="492" y="68" class="t-s dark">reinstalls, restarts the dashboard</text>
+<rect x="476" y="136" width="264" height="64" rx="12" fill="#f7e463"/><text x="492" y="162" class="t-h dark">GitHub Pages (once enabled)</text><text x="492" y="184" class="t-s dark">serves docs/book/index.html</text>
+</svg>
+<figcaption><b>One push, two deployments.</b> That is also why the dashboard's dependencies live in the root <code>requirements.txt</code> and are kept small: every push to <code>main</code> reinstalls them.</figcaption>
+</figure>
+<h3>Hosting this book on GitHub Pages</h3>
+<p>GitHub Pages serves static files (HTML, CSS, JavaScript, images) straight from a repository, free. This book is a single self-contained <code>index.html</code>, so it needs no build server:</p>
+<ol class="steps">
+<li>On GitHub open the repository, then <b>Settings → Pages</b>.</li>
+<li>Under "Build and deployment", choose <b>Deploy from a branch</b>, branch <code>main</code>, folder <code>/docs</code>, and save.</li>
+<li>After a minute the site is at <code>https://&lt;user&gt;.github.io/&lt;repository&gt;/book/</code>. Every push to <code>main</code> republishes it.</li>
+</ol>
+@@co honest Public means public
+<p>A GitHub Pages site is visible to anyone on the internet (only some GitHub Enterprise plans can restrict who sees it). That is fine here, because everything in this project is synthetic. A real health plan would never publish member data, and would host internal dashboards behind a login.</p>
+@@end
+@@pro
+<p>To edit the book, change files in <code>docs/book/src/</code> (chapters are HTML fragments with a few <code>@@</code> shorthands documented at the top of <code>build.py</code>) and run <code>python docs/book/build.py</code>. It regenerates <code>docs/book/index.html</code>; add <code>--print</code> to also produce the print layout used for the PDF.</p>
+@@end
+
+<h2>A word about Docker</h2>
+<p>You will hear "it works on my machine" in every team. <b>Docker</b> packages an application together with its operating-system libraries, Python version and dependencies into an <b>image</b>, which runs identically anywhere as a <b>container</b>. This project does not ship a Dockerfile: the Streamlit and Databricks platforms provide the runtime for us. It is the natural next step for running the MLOps jobs or the threat detector on a company server, and Chapter 14 mentions the official Kafka image as the quickest way to get a broker.</p>
+
+@@res Watch and read
+@@v hwP7WQkmECE | Git Explained in 100 Seconds | The core ideas, fast.
+@@v RGOj5yH7evk | Git and GitHub for Beginners: Crash Course | A full hands-on course from freeCodeCamp.
+@@v Gjnup-PuquQ | Docker in 100 Seconds | What images and containers are, in under two minutes.
+@@d https://git-scm.com/book/en/v2 | Pro Git (free book) | The definitive Git book, free online.
+@@d https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests | About pull requests | GitHub's own guide.
+@@d https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site | Configure a GitHub Pages source | The settings used to host this book.
+@@end
+</div>

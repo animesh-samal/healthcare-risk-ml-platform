@@ -1,0 +1,97 @@
+<!--{"id": "streamlit", "num": 13, "part": "Part V · Products and security", "title": "Streamlit: putting models in front of people", "toc": "Streamlit dashboard", "blurb": "A model nobody uses is worth nothing. Learn how Streamlit turns a Python script into a web app, its unusual rerun model, caching, session state and multipage navigation, how our care-manager dashboard is organised, and how it is hosted for free.", "chips": ["The rerun model", "st.cache_data", "Session state", "Plotly charts", "Streamlit Community Cloud"]}-->
+<div class="wrap">
+<p class="lede">The people who use this platform are nurses and social workers, not engineers. They need a ranked list, a clear reason for each member, and nothing to install. Traditionally that meant a front-end team writing JavaScript. Streamlit lets a data engineer build it in pure Python, and our dashboard is live on the web.</p>
+
+@@img 1_worklist.jpg | <b>The live outreach worklist</b> (ui/screenshots/1_worklist.png). Members ranked by predicted risk, with tier filters, plan, sex, member search, and more filters behind an expander. All data synthetic.
+
+<h2>What Streamlit is</h2>
+@@co history A bit of history
+<p>Streamlit was created in 2018 by Adrien Treuille, Thiago Teixeira and Amanda Kelly, who had built machine-learning tools at Google X and Zoox and were frustrated that sharing a model's results meant becoming a web developer. It was released as open source in October 2019 and acquired by Snowflake in 2022. This project pins version 1.68.0.</p>
+@@end
+<p>You write an ordinary Python script that calls functions like <code>st.title</code>, <code>st.slider</code> and <code>st.dataframe</code>. Run <code>streamlit run ui/app.py</code> and Streamlit starts a small web server, opens your browser, and draws a page from the calls your script makes, in order.</p>
+
+<h2>The rerun model: the one idea to understand</h2>
+<p>Streamlit's model is unusual and simple: <b>every time a user touches a widget, the whole script runs again from top to bottom</b>. A widget call like <code>k = st.slider(...)</code> returns the slider's current value on each run. There are no callbacks to wire up; the script just recomputes everything with the new value.</p>
+<div class="widget" data-w="rerun"></div>
+<p>That simplicity has a cost: if your script loads a 2 MB scores file at the top, it would reload it on every click. Hence the most important decorator in Streamlit.</p>
+
+<h2>Caching</h2>
+<p><code>@st.cache_data</code> remembers a function's return value for each combination of arguments. The first call runs the function; later calls with the same arguments return the stored result instantly. Our <code>ui/riskui/data.py</code> decorates every loader:</p>
+@@code python ui/riskui/data.py
+@st.cache_data(show_spinner=False)
+def _labels(version: str) -> pd.DataFrame | None:
+    # labels.csv was built from data/raw (v1); other versions carry labels in their scores file.
+    return pd.read_csv(FEATURES_DIR / "labels.csv") if version == "v1" else None
+
+
+def load_labels(version: str | None = None) -> pd.DataFrame | None:
+    return _labels(_v(version))
+@@end
+@@new
+<p>The <code>@</code> line is a <dfn tabindex="0" data-tip="A function that wraps another function to add behaviour, written with @ above the definition.">decorator</dfn>: it wraps <code>_labels</code> in caching logic without changing its body. The public <code>load_labels</code> fills in the current version and calls the cached helper. Passing <code>version</code> as an argument matters: switching from v1 to v2 data is a different argument, so it gets its own cache entry instead of showing stale data.</p>
+@@end
+<p>Use <code>st.cache_data</code> for data (DataFrames, lists, dicts: it returns a copy, so callers cannot corrupt the cache) and <code>st.cache_resource</code> for shared objects that should not be copied, such as a database connection or a loaded ML model.</p>
+
+<h2>Remembering things between runs: session state</h2>
+<p>Because the script reruns, ordinary variables are forgotten between clicks. <code>st.session_state</code> is a dict that survives reruns for one browser session. The sidebar's data-version selector stores its choice there so every page uses the same version:</p>
+@@code python ui/app.py
+if st.session_state.get("data_version") not in versions:
+    st.session_state["data_version"] = data.current_version()
+st.selectbox("Data and model version", versions, key="data_version", ...)
+@@end
+<p>Giving a widget a <code>key</code> binds it to that session-state entry automatically.</p>
+
+<h2>How the dashboard is organised</h2>
+<p><code>ui/app.py</code> is only 33 lines. It sets the page, defines four pages with <code>st.Page</code> and hands control to <code>st.navigation</code>, which draws the menu and runs the chosen page file:</p>
+@@code python ui/app.py
+pages = [
+    st.Page(VIEWS / "worklist.py", title="Worklist", icon=":material/format_list_numbered:", default=True),
+    st.Page(VIEWS / "member.py", title="Member detail", icon=":material/person:", url_path="member"),
+    st.Page(VIEWS / "cohorts.py", title="Cohort summary", icon=":material/groups:", url_path="cohorts"),
+    st.Page(VIEWS / "performance.py", title="Model performance", icon=":material/insights:", url_path="performance"),
+]
+nav = st.navigation(pages)
+nav.run()
+@@end
+<table class="stack">
+<thead><tr><th>File</th><th>Job</th></tr></thead>
+<tbody>
+<tr><td><code>ui/views/*.py</code></td><td>One file per page: worklist, member detail, cohort summary, model performance</td></tr>
+<tr><td><code>ui/riskui/data.py</code></td><td>Cached loading of features, scores, drivers and raw history; never shows data on or after the index date</td></tr>
+<tr><td><code>ui/riskui/scoring.py</code></td><td>Builds the "bundle" of targets and scores the pages use, whatever model outputs exist</td></tr>
+<tr><td><code>ui/riskui/theme.py</code></td><td>One Plotly template and palette for every chart, and the tier rules</td></tr>
+</tbody></table>
+<p>Risk tiers are percentile bands of the ranking score: <b>Very high</b> is the top 1%, <b>High</b> the top 5%, <b>Rising</b> the top 20%. Selecting a row in the worklist uses <code>st.dataframe(..., on_select="rerun", selection_mode="single-row")</code>; the page then calls <code>st.switch_page("views/member.py", query_params={"member": mid})</code> to open that member's detail page.</p>
+@@img 2_member.jpg | <b>Member detail</b> (top of ui/screenshots/2_member.png): scores across targets and the SHAP drivers from Chapter 9, red raising risk and blue lowering it.
+<p>Charts use <b>Plotly</b>, a library for interactive charts (hover, zoom) that Streamlit renders with <code>st.plotly_chart</code>. Defining one template in <code>theme.py</code> means every chart in the app shares fonts, colours and margins.</p>
+@@pro
+<h4>Design decisions worth noticing</h4>
+<ul>
+<li><b>Reads files, not models.</b> The dashboard reads <code>scores.parquet</code> and <code>drivers.parquet</code> written by the models pipeline (the "output contract" in project notes). It never imports LightGBM or MLflow, so it deploys fast with five dependencies and cannot break training.</li>
+<li><b>Version-aware.</b> Every loader takes <code>version</code>, the sidebar only appears if more than one <code>models/output_v*</code> exists, and the help text warns that member ids are different people across versions.</li>
+<li><b>Time discipline in the UI too.</b> <code>INDEX_DATE</code> in <code>data.py</code> hides any claim on or after the prediction date, so a demo cannot accidentally show the outcome next to the prediction.</li>
+<li><b>Accessible palette.</b> Series colours were validated for contrast and colour-blind distinctness; tiers use one sequential blue ramp.</li>
+</ul>
+@@end
+
+<h2>Hosting: Streamlit Community Cloud</h2>
+<p>The dashboard runs at <a href="https://care-risk-dashboard.streamlit.app" target="_blank" rel="noopener">care-risk-dashboard.streamlit.app</a> on Streamlit Community Cloud, a free service that runs public Streamlit apps straight from a GitHub repository:</p>
+<ol class="steps">
+<li>Sign in at <a href="https://share.streamlit.io" target="_blank" rel="noopener">share.streamlit.io</a> with GitHub and allow it to read the repository.</li>
+<li>Choose the repository, branch (<code>main</code>) and main file (<code>ui/app.py</code>), and the Python version (3.13 here).</li>
+<li>It installs the root <code>requirements.txt</code>, which is why that file holds only the dashboard's five dependencies, with Streamlit pinned.</li>
+<li>Every push to <code>main</code> redeploys the app automatically. That is a simple form of continuous deployment (Chapter 16).</li>
+</ol>
+@@co honest Free-tier behaviour
+<p>Apps on the free tier go to sleep after a period without visitors. The first visit after that shows a "wake up" screen and can take about a minute. Fine for a portfolio; a real deployment would run on a company server or a paid platform with authentication, because a real worklist contains health data.</p>
+@@end
+<p>Theme settings live in <code>.streamlit/config.toml</code> (light theme, primary colour, no usage statistics). Secrets such as database passwords would go in <code>.streamlit/secrets.toml</code>, which <code>.gitignore</code> excludes, and in the cloud service's secrets settings, never in Git.</p>
+
+@@res Watch and read
+@@v d7fnzDQ5qM8 | Streamlit Crash Course: From Zero to Data App | Widgets, layout, caching and deployment in one session.
+@@d https://docs.streamlit.io/get-started/fundamentals/main-concepts | Streamlit main concepts | The rerun model, explained by Streamlit itself.
+@@d https://docs.streamlit.io/develop/concepts/architecture/caching | Streamlit caching | cache_data versus cache_resource in depth.
+@@d https://docs.streamlit.io/deploy/streamlit-community-cloud | Deploy on Community Cloud | The free hosting used for our dashboard.
+@@d https://plotly.com/python/ | Plotly for Python | The chart library behind every dashboard chart.
+@@end
+</div>

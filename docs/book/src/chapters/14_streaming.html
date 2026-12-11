@@ -1,0 +1,260 @@
+<!--{"id": "streaming", "num": 14, "part": "Part V · Products and security", "title": "Kafka and real-time threat detection", "toc": "Kafka & threat detection", "blurb": "Risk models run once a month. Attackers do not wait that long. Learn what event streaming is, how Apache Kafka works (topics, partitions, offsets, consumer groups), and how our detector turns a live stream of portal logins into alerts in under a tenth of a second.", "chips": ["Apache Kafka", "Topics and partitions", "Sliding windows", "Rules + LightGBM + Isolation Forest", "EWMA rate monitor"]}-->
+<div class="wrap">
+<p class="lede">Everything so far has been <b>batch</b>: gather a month of claims, compute features, score everyone, publish a list. A health plan also runs a member portal, a provider portal and an internal records system, and criminals attack those every hour. Spotting a password-guessing attack next month is useless. This chapter is about <b>streaming</b>: reacting to each event within milliseconds of it happening.</p>
+
+<h2>Batch versus streaming</h2>
+<p>Think of the post office versus a telephone. Batch processing is a postal round: letters pile up, and once a day someone sorts and delivers them all. Streaming is a phone call: each word is heard the moment it is spoken. Neither is better. Monthly risk scores are perfectly happy with the postal round. A fraudster changing a provider's bank account needs the phone call.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 210" role="img" aria-label="Batch: events pile up then one job processes them. Streaming: each event is processed as it arrives">
+<text x="20" y="28" class="t-h">batch</text>
+<g fill="#5b6cf0"><rect x="20" y="44" width="14" height="30" rx="3"/><rect x="40" y="44" width="14" height="30" rx="3"/><rect x="60" y="44" width="14" height="30" rx="3"/><rect x="80" y="44" width="14" height="30" rx="3"/><rect x="100" y="44" width="14" height="30" rx="3"/><rect x="120" y="44" width="14" height="30" rx="3"/><rect x="140" y="44" width="14" height="30" rx="3"/><rect x="160" y="44" width="14" height="30" rx="3"/></g>
+<path class="ar" d="M190 59H300"/><rect x="306" y="36" width="170" height="46" rx="12" fill="#f7e463"/><text x="322" y="64" class="t-h dark">nightly job</text>
+<path class="ar" d="M480 59H560"/><text x="570" y="56" class="t-s">answer arrives</text><text x="570" y="74" class="t-s">hours later</text>
+<text x="20" y="128" class="t-h">streaming</text>
+<g><rect x="20" y="144" width="14" height="30" rx="3" fill="#4fc1c6"/><path class="ar" d="M38 159H72"/><rect x="78" y="144" width="14" height="30" rx="3" fill="#4fc1c6"/><path class="ar" d="M96 159H130"/><rect x="136" y="144" width="14" height="30" rx="3" fill="#4fc1c6"/></g>
+<path class="ar" d="M160 159H300"/><rect x="306" y="136" width="170" height="46" rx="12" fill="#e8452c"/><text x="322" y="164" class="t-h">detector, always on</text>
+<path class="ar" d="M480 159H560"/><text x="570" y="156" class="t-s">answer in</text><text x="570" y="174" class="t-s">milliseconds</text>
+</svg>
+<figcaption><b>Same events, different clocks.</b> Batch waits for a pile; streaming handles each event as it arrives and keeps a running memory (state) of what it has seen.</figcaption>
+</figure>
+
+<h2>What Apache Kafka is</h2>
+@@co history A bit of history
+<p>Around 2010, LinkedIn had dozens of systems that all needed the same streams of data: page views, profile edits, job clicks. Wiring each source to each consumer made a tangle. Jay Kreps, Neha Narkhede and Jun Rao built one central pipe instead and named it after the writer Franz Kafka, because it was "a system optimised for writing". It became an Apache open-source project in 2011, and its creators founded the company Confluent in 2014. Today Kafka carries events at most large banks, retailers and ride-hailing companies.</p>
+@@end
+<p>Kafka is a <b>distributed commit log</b>. That sounds grand, so take it word by word. A <b>log</b> is a list you only add to at the end, like a ship's logbook: entries are never edited, only appended. <b>Commit</b> means once an entry is written, it stays, in order, for a set retention period (days or weeks), even after it has been read. <b>Distributed</b> means the log is split across several servers, called <b>brokers</b>, so it can hold far more data and survive a server dying.</p>
+<p>Programs that write events are <b>producers</b>; programs that read them are <b>consumers</b>. They never talk to each other directly. That decoupling is Kafka's superpower: the portal does not know or care that a threat detector, an audit archive and an analytics job all read its login events.</p>
+
+<h3>The four words you must know</h3>
+<div class="grid">
+<div class="card"><h4>Topic</h4><p>A named stream of related events, like a TV channel. Ours: <code>portal-events</code> (input) and <code>threat-alerts</code> (output).</p></div>
+<div class="card"><h4>Partition</h4><p>A topic is split into several logs that can live on different brokers and be read in parallel. Order is guaranteed <em>within</em> a partition, not across them.</p></div>
+<div class="card"><h4>Offset</h4><p>The position number of an event in its partition: 0, 1, 2, .... A consumer remembers ("commits") the offset it has reached, so after a crash it carries on from there.</p></div>
+<div class="card"><h4>Consumer group</h4><p>Consumers sharing a group id split the partitions between them. Add a consumer and the work is rebalanced. Separate groups each get every event.</p></div>
+</div>
+<p>Each event can carry a <b>key</b>. Kafka hashes the key to choose the partition, so all events with the same key (for us, the same user) land in the same partition, in order. Try it:</p>
+<div class="widget" data-w="kafka"></div>
+@@new
+<p><b>If the vocabulary feels heavy</b>, picture a supermarket with three checkout lanes (partitions). Every shopper with the same loyalty card is always sent to the same lane (the key), so their purchases are rung up in order. Cashiers (consumers) each take one or more lanes. Hire a second cashier and the lanes are shared out again. The receipt roll in each lane is kept even after printing (retention), and each cashier remembers the last receipt number they handled (the offset).</p>
+@@end
+@@pro
+<h4>Details worth knowing</h4>
+<ul>
+<li><b>Delivery semantics.</b> By default Kafka gives at-least-once delivery: after a crash a consumer may reprocess events since its last committed offset, so processing should be idempotent. Exactly-once needs idempotent producers plus transactions.</li>
+<li><b>Replication.</b> Each partition has a leader and follower replicas on other brokers; <code>acks=all</code> waits for in-sync replicas, <code>acks=1</code> (what our producer uses) waits only for the leader.</li>
+<li><b>KRaft.</b> Older Kafka needed a separate ZooKeeper cluster for metadata. Since Kafka 3.3 the built-in KRaft mode replaces it, and Kafka 4.0 (2025) removed ZooKeeper entirely.</li>
+<li><b>Ecosystem.</b> Kafka Connect moves data in and out of databases; Kafka Streams and Apache Flink do stateful stream processing; Spark Structured Streaming (Chapter 11) can read Kafka topics as an unbounded DataFrame.</li>
+</ul>
+@@end
+
+<h2>The threat we are watching for</h2>
+<p>Our <code>threats/</code> module simulates 14 days of activity on three systems: member logins and account actions, staff opening patient records, and provider claim submissions. Into that ordinary traffic the generator injects 76 attack <b>campaigns</b>, 899,694 events in total. All of it is synthetic.</p>
+<table class="stack">
+<thead><tr><th>Attack</th><th>What the attacker does</th><th>The tell-tale sign</th></tr></thead>
+<tbody>
+<tr><td>Credential stuffing</td><td>Tries username and password pairs leaked from other websites</td><td>Many failed logins, many usernames, one IP</td></tr>
+<tr><td>Password spraying</td><td>Tries one common password ("Winter2026!") against many accounts</td><td>About one failure per username, spread out</td></tr>
+<tr><td>Account takeover</td><td>Logs in as a member, then changes the bank account or address</td><td>New device, new country, sensitive action right away</td></tr>
+<tr><td>Insider snooping</td><td>A staff member browses records of patients they do not care for</td><td>Record opens outside their caseload, often off-hours</td></tr>
+<tr><td>Billing fraud ring</td><td>Several fake providers share one bank account or one IP</td><td>Links between providers that should be independent</td></tr>
+<tr><td>Residential-proxy stuffing <em>(novel)</em></td><td>Stuffing routed through thousands of home IPs, one try per IP</td><td>Nothing per IP; only the overall rate of failures rises</td></tr>
+</tbody></table>
+<p>The insider case links back to the risk models: a care manager's caseload is the set of high and medium tier members from the admission model's scores, so "opened a record outside my caseload" really uses the outputs of Chapters 7 to 10.</p>
+<p>The time split follows Chapter 6's rules strictly: day 0 warms up state, days 1 to 7 train, days 8 and 9 choose every threshold, days 10 to 13 are the untouched test. The residential-proxy attack appears <em>only</em> in the test days, to ask an honest question: what happens when attackers try something the model has never seen?</p>
+
+<h2>Our streaming pipeline</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 300" role="img" aria-label="Producer sends to portal-events topic; detector reads micro-batches, computes features, applies rules, classifier and isolation forest, deduplicates, writes alerts">
+<rect x="20" y="40" width="130" height="60" rx="12" fill="#5b6cf0"/><text x="36" y="66" class="t-h">producer</text><text x="36" y="86" class="t-s">replays events</text>
+<path class="ar" d="M152 70H196"/>
+<rect x="200" y="40" width="150" height="60" rx="12" fill="#4fc1c6"/><text x="214" y="66" class="t-h dark">portal-events</text><text x="214" y="86" class="t-s dark">topic</text>
+<path class="ar" d="M352 70H396"/>
+<rect x="400" y="20" width="340" height="190" rx="14" class="bx"/><text x="416" y="46" class="t-h">detector (one consumer)</text>
+<rect x="416" y="60" width="150" height="34" rx="8" fill="#f7e463"/><text x="424" y="82" class="t-s dark">batch ≤500 / 20 ms</text>
+<rect x="576" y="60" width="150" height="34" rx="8" fill="#f7e463"/><text x="588" y="82" class="t-s dark">StreamFeaturizer</text>
+<rect x="416" y="106" width="96" height="34" rx="8" fill="#e8452c"/><text x="428" y="128" class="t-s">8 rules</text>
+<rect x="520" y="106" width="96" height="34" rx="8" fill="#e8452c"/><text x="530" y="128" class="t-s">LightGBM</text>
+<rect x="624" y="106" width="102" height="34" rx="8" fill="#e8452c"/><text x="632" y="128" class="t-s">Isolation F.</text>
+<rect x="416" y="152" width="150" height="34" rx="8" fill="#f39a3c"/><text x="428" y="174" class="t-s dark">15-min de-dup</text>
+<rect x="576" y="152" width="150" height="34" rx="8" fill="#f39a3c"/><text x="588" y="174" class="t-s dark">EWMA RateMonitor</text>
+<path class="ar" d="M570 210V246"/>
+<rect x="490" y="250" width="160" height="40" rx="12" fill="#4fc1c6"/><text x="504" y="275" class="t-h dark">threat-alerts</text>
+<text x="20" y="150" class="t-s">InProcessBus (default, no broker)</text>
+<text x="20" y="170" class="t-s">or KafkaBus (real Kafka)</text>
+<text x="20" y="190" class="t-s">same two methods: send, poll</text>
+</svg>
+<figcaption><b>One event's journey.</b> Decode, update the sliding windows, score with three detectors, suppress repeats, publish. The RateMonitor sees every event to catch attacks spread over many sources.</figcaption>
+</figure>
+
+<h3>The transport: one interface, two implementations</h3>
+<p>A real Kafka broker needs a server running. To let the whole pipeline run on a laptop, <code>threats/stream/transport.py</code> defines two classes with identical methods. The detector does not know which one it is talking to.</p>
+@@code python threats/stream/transport.py (abridged)
+class InProcessBus:
+    def send(self, topic: str, key: str | None, value: bytes): ...
+    def poll(self, topic: str, max_records: int = 500, timeout_ms: int = 20) -> list[bytes]: ...
+
+class KafkaBus:
+    def __init__(self, bootstrap: str, group_id: str = "threat-detector", consume_topics: tuple = ()):
+        self.producer = KafkaProducer(bootstrap_servers=bootstrap, linger_ms=5, acks=1, compression_type=None)
+        ...  # KafkaConsumer(..., max_poll_records=500, fetch_max_wait_ms=20)
+@@end
+@@walk What the transport code means
+>>> class InProcessBus:
+:: <p>A <b>class</b> bundles data and functions (Chapter 2). This one fakes Kafka with Python queues inside a single program: one queue per topic.</p>
+>>> def send(self, topic: str, key: str | None, value: bytes): ...
+:: <p>Put one message on a topic. <code>str | None</code> is a type hint meaning "a string or nothing". <code>bytes</code> is raw binary data: events are turned into JSON text, then bytes, exactly as they would be for Kafka. The <code>...</code> here just marks code left out of this excerpt.</p>
+>>> def poll(self, topic, max_records=500, timeout_ms=20)
+:: <p>Ask for new messages: up to 500, waiting at most 20 milliseconds. This pair of limits creates the <b>micro-batch</b>: big enough to use vectorised pandas code efficiently, small enough to keep delay low.</p>
+>>> KafkaProducer(bootstrap_servers=bootstrap, linger_ms=5, acks=1)
+:: <p>From the <code>kafka-python</code> library. <code>bootstrap_servers</code> is the broker address to start from. <code>linger_ms=5</code> lets the producer wait 5 ms to group messages into one network request. <code>acks=1</code> means "the leader broker has it" counts as success.</p>
+@@end
+<p>This pattern, coding against an interface rather than a specific technology, is called <b>dependency injection</b>. It is why the project can say "Kafka-ready" honestly while being clear that the Kafka path has not been run here (more below).</p>
+
+<h2>State: features from sliding windows</h2>
+<p>A single failed login means nothing; people mistype passwords. Fifteen failures for eight different usernames from one IP address in five minutes is an attack. So the detector must <b>remember recent history</b>. That memory is called <b>state</b>, and the tool for it is the <b>sliding window</b>: "what happened in the last 5 minutes, 1 hour, 24 hours, as of this event".</p>
+<div class="widget" data-w="window"></div>
+<p><code>threats/features.py</code> computes 34 such features with a small <code>Window</code> class built on a <code>deque</code> (a double-ended queue: fast to add at one end and remove from the other) and a <code>Counter</code> (a dictionary that counts things).</p>
+@@code python threats/features.py
+class Window:
+    """Sliding window over event time: count of items and number of distinct items."""
+    __slots__ = ("span", "q", "c")
+
+    def __init__(self, span):
+        self.span, self.q, self.c = span, deque(), Counter()
+
+    def add(self, ts, item=None):
+        self.q.append((ts, item))
+        self.c[item] += 1
+        self.expire(ts)
+
+    def expire(self, ts):
+        q, c, lim = self.q, self.c, ts - self.span
+        while q and q[0][0] <= lim:
+            _, it = q.popleft()
+            c[it] -= 1
+            if not c[it]:
+                del c[it]
+
+    def distinct(self, ts):
+        self.expire(ts)
+        return len(self.c)
+@@end
+@@walk Reading the Window class line by line
+>>> __slots__ = ("span", "q", "c")
+:: <p>Tells Python this object will only ever have these three attributes. It saves memory, which matters because the detector keeps one window per IP address, per user and per employee: hundreds of thousands of them.</p>
+>>> self.span, self.q, self.c = span, deque(), Counter()
+:: <p>Tuple assignment sets three attributes in one line. <code>span</code> is the window length in milliseconds (300,000 for 5 minutes). <code>q</code> holds <code>(timestamp, item)</code> pairs in arrival order. <code>c</code> counts how many times each item (say, a username) is currently inside the window.</p>
+>>> self.q.append((ts, item)); self.c[item] += 1
+:: <p>Add the new event at the right-hand end and bump its count. A <code>Counter</code> starts every unseen key at 0, so there is no "key missing" error.</p>
+>>> while q and q[0][0] <= lim:
+:: <p>Look at the oldest entry (<code>q[0]</code>), and its timestamp (<code>[0]</code> again). While it is older than "now minus span", it has slid out of the window.</p>
+>>> _, it = q.popleft()
+:: <p>Remove it from the left end. <code>_</code> is a Python convention for "a value I do not need" (the timestamp). <code>popleft</code> is why we use a deque: on a plain list, removing the first item is slow.</p>
+>>> if not c[it]: del c[it]
+:: <p>When an item's count reaches zero, delete the key, so <code>len(self.c)</code> is exactly the number of <em>distinct</em> items still inside the window.</p>
+@@end
+@@co tip The most important design choice
+<p>The same <code>StreamFeaturizer</code> code computes features for training (replaying history) and for live serving. Only events at or before the current one are used, so there is no look-ahead leakage (Chapter 6). The project checks this with <code>check_parity.py</code>: live scores equal offline scores on all 229,723 test events, with a maximum difference of 0.0. Training/serving skew, where the two paths quietly differ, is one of the most common real-world ML bugs.</p>
+@@end
+
+<h2>Three detectors, layered</h2>
+<p>Security teams layer defences like a castle: moat, wall, guards. Each layer catches what the others miss.</p>
+<div class="grid">
+<div class="card"><h4>1 · Rules (signatures)</h4><p>Eight hand-written conditions, R1 to R8, such as <em>"≥15 failed logins and ≥8 usernames from one IP in 5 minutes"</em>. Precise and explainable, but only catch what someone thought of.</p></div>
+<div class="card"><h4>2 · LightGBM classifier</h4><p>The gradient-boosted trees of Chapter 7, trained on the 34 features to name one of 6 classes: benign or one of five attack types. Learns combinations no rule spells out.</p></div>
+<div class="card"><h4>3 · Isolation Forest</h4><p>An unsupervised anomaly detector: no labels needed. It flags events that look unlike normal traffic, as a safety net for the unknown.</p></div>
+</div>
+<p><b>How Isolation Forest works.</b> Imagine playing "20 questions" to single out one event: "was the login after 2 a.m.? did it come from more than 10 IPs?". Normal events sit in big crowds and take many questions to isolate. Strange events are alone and get isolated in very few random splits. The forest builds many random trees and scores each event by its average path length: short path, high anomaly score. It was published by Fei Tony Liu, Kai Ming Ting and Zhi-Hua Zhou in 2008.</p>
+@@code python threats/detection.py (Detector.score, abridged)
+proba = self.b["clf"].predict_proba(X)
+p_attack = 1.0 - proba[:, classes.index("benign")]
+anomaly = -self.b["iforest"].score_samples(iforest_matrix(X))  # higher = more anomalous
+R = apply_rules(X)
+out["clf_hit"] = p_attack >= self.b["clf_threshold"]
+out["anomaly_hit"] = anomaly >= self.b["if_threshold"]
+out["rule_hit"] = R.any(axis=1).to_numpy()
+# alert type: a rule's type wins (most specific), then the classifier's, then "anomaly"
+out["alert"] = out.rule_hit | out.clf_hit | out.anomaly_hit
+@@end
+@@walk What Detector.score does
+>>> p_attack = 1.0 - proba[:, classes.index("benign")]
+:: <p><code>predict_proba</code> returns one probability per class for every event. The chance of "any attack" is 1 minus the chance of benign. <code>[:, k]</code> means "all rows, column k".</p>
+>>> anomaly = -self.b["iforest"].score_samples(...)
+:: <p>scikit-learn's Isolation Forest gives <em>lower</em> scores to stranger points, so a minus sign flips it to "higher means more anomalous", which is easier to reason about.</p>
+>>> out["clf_hit"] = p_attack >= self.b["clf_threshold"]
+:: <p>A boolean column: did this event cross the classifier's threshold? The threshold was chosen on validation days so that precision is at least 0.95 (Chapter 8's threshold widget).</p>
+>>> out.rule_hit | out.clf_hit | out.anomaly_hit
+:: <p><code>|</code> is element-wise "or" on columns: alert if any of the three layers fired.</p>
+@@end
+
+<h2>Catching what per-entity features cannot see</h2>
+<p>The residential-proxy attack defeats every per-IP feature: each home IP tries just once. But the attacker's username list is full of names that do not exist, and real members mistype passwords, not usernames. So the <code>RateMonitor</code> counts, across the whole system, failed logins for unknown usernames in each 5-minute bucket, and compares each bucket with an <b>exponentially weighted moving average</b> (EWMA) of the past.</p>
+<p>An EWMA is a running average that forgets slowly: <code>mean ← mean + α × (x − mean)</code>. With α = 0.01, each new bucket nudges the average 1% of the way toward itself. The monitor keeps a running variance the same way, and alerts when a bucket is more than <em>z</em> standard deviations above the mean (and has at least 10 failures). Crucially, alerting buckets are <b>not</b> folded into the average, so a three-hour attack cannot teach the monitor that attacks are normal.</p>
+<div class="widget" data-w="ewma"></div>
+@@code python threats/detection.py (RateMonitor._close)
+x = self.n
+sd = max(self.var ** 0.5, 1.0)
+zscore = (x - self.mean) / sd
+alert = self.seen >= self.warmup and x >= self.min_count and zscore >= self.z
+if not alert:
+    d = x - self.mean
+    self.mean += self.alpha * d
+    self.var = (1 - self.alpha) * (self.var + self.alpha * d * d)
+@@end
+@@new
+<p><b>In plain words:</b> <code>** 0.5</code> is a square root, so <code>sd</code> is the standard deviation, never allowed below 1 to avoid dividing by something tiny. The z-score says how unusual this bucket is. An alert needs three things at once: enough history (<code>warmup</code> of 100 buckets), enough failures, and a big enough z. Only quiet buckets update the running mean and variance.</p>
+@@end
+<p>Finally, the <code>AlertDeduper</code> turns thousands of hits into something a human can read: after one alert of a given type for a given IP or user, it stays silent for 15 minutes. An analyst wants one ticket for an attack, not 400.</p>
+
+<h2>What we measured</h2>
+<p>Test window, days 10 to 13: 229,723 events, of which 12,880 are attack events.</p>
+<table class="stack">
+<thead><tr><th>Detector</th><th>Precision</th><th>Recall</th><th>AUPRC</th></tr></thead>
+<tbody>
+<tr><td>Rules only</td><td>0.989</td><td>0.515</td><td></td></tr>
+<tr><td>LightGBM classifier</td><td>0.965</td><td>0.883</td><td>0.984</td></tr>
+<tr><td>Isolation Forest (top 0.2%)</td><td>1.000</td><td>0.057</td><td>0.956</td></tr>
+<tr><td>Combined (any layer)</td><td>0.959</td><td>0.883</td><td></td></tr>
+</tbody></table>
+<div class="grid">
+<div class="card"><h4>26 of 26</h4><p>test campaigns raised an alert, with median time to first alert under one minute for every type.</p></div>
+<div class="card"><h4>0.51</h4><p>recall on the never-seen residential-proxy attack: the classifier only partly generalises.</p></div>
+<div class="card"><h4>~6 minutes</h4><p>for the RateMonitor to flag both novel campaigns, with no window alerts on benign traffic.</p></div>
+<div class="card"><h4>p95 67–69 ms</h4><p>from produce to decision at a steady 5,000 events per second, in one Python process.</p></div>
+</div>
+<p>After de-duplication an analyst would see 2,267 alerts in 4 days, 81% of them real: about 105 false alarms a day, mostly from the classifier.</p>
+
+@@co honest What these numbers do and do not mean
+<ul>
+<li><b>Synthetic separability.</b> One generator wrote both the attacks and the features that look for them, so known attacks are easy. The trustworthy lessons are relative: rules are precise but miss half; the model only partly handles a new attack; a population-level monitor catches what per-entity features cannot.</li>
+<li><b>The RateMonitor was tuned with the test window in view</b>, because the novel attack exists only there. Its numbers are optimistic.</li>
+<li><b>Kafka is untested here.</b> Latency was measured on the in-process bus. Starting a local Kafka broker was not possible in the build environment, so the <code>KafkaBus</code> path has not been run end to end. Real Kafka adds network hops and batching, so expect higher latency.</li>
+<li><b>One consumer.</b> State is keyed by IP, user, employee and provider at once, so the detector reads a single partition. Scaling out would mean re-keying into separate topics or moving the windows into Flink or Spark Structured Streaming with a state store.</li>
+</ul>
+@@end
+
+<h2>Running it</h2>
+@@code bash
+# whole pipeline in one process, no broker needed
+python -m threats.stream.detector --rate 5000
+
+# with a real Kafka broker (two terminals)
+python -m threats.stream.detector --bootstrap localhost:9092
+python -m threats.stream.producer --bootstrap localhost:9092
+
+# load the models from the MLflow registry instead of local files
+python -m threats.stream.detector --model-source mlflow
+@@end
+@@pro
+<p>To try the Kafka path yourself, the quickest broker is the official image: <code>docker run -p 9092:9092 apache/kafka:latest</code> (KRaft mode, no ZooKeeper), then <code>pip install kafka-python</code>. The models are registered in MLflow as <code>threat_event_classifier</code> and <code>threat_event_anomaly_iforest</code>; note that thresholds still come from <code>threats/artifacts/stream_models.joblib</code> even with <code>--model-source mlflow</code>.</p>
+@@end
+
+@@res Watch and read
+@@v uvb00oaa3k8 | Kafka in 100 Seconds | The fastest possible overview of topics, producers and consumers.
+@@v 06iRM1Ghr1k | What is Apache Kafka? | Confluent's friendly explanation of events, topics and why Kafka exists.
+@@v Y1x51i1936M | Isolation Forests | How random splits isolate anomalies, with pictures.
+@@d https://kafka.apache.org/documentation/#intro_concepts_and_terms | Kafka main concepts | The official introduction to topics, partitions and consumer groups.
+@@d https://kafka.apache.org/quickstart | Kafka quickstart | Run a broker locally and send your first events.
+@@d https://scikit-learn.org/stable/modules/outlier_detection.html#isolation-forest | scikit-learn: Isolation Forest | The implementation our detector uses.
+@@end
+</div>

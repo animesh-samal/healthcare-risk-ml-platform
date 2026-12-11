@@ -1,0 +1,218 @@
+<!--{"id": "pandas", "num": 3, "part": "Part I · The world and the language", "title": "NumPy, pandas and Parquet: spreadsheets inside your code", "toc": "NumPy, pandas, Parquet", "blurb": "Data engineering in Python is mostly table work. Learn the array, the DataFrame and the columnar file, and the handful of operations (filter, group, join, reshape) that make up 90% of every pipeline.", "chips": ["NumPy arrays", "pandas DataFrame", "groupby and merge", "Parquet and Arrow"]}-->
+<div class="wrap">
+<p class="lede">Open <code>data/raw/claims_header.csv</code> in a spreadsheet and you see 62,076 rows of bills. Now imagine you must answer "for each member, how many ER visits in the 90 days before 1 July 2026?" by hand. In pandas that is one line, and it runs in milliseconds. This chapter is about the three tools that make that possible.</p>
+
+<h2>Three tools, three jobs</h2>
+<div class="grid">
+<div class="card"><h4>NumPy</h4><p>Fast arrays of numbers. One operation applies to a million values at once, in compiled C.</p></div>
+<div class="card"><h4>pandas</h4><p>Tables with named columns of different types (dates, text, numbers), built on NumPy. Filter, group, join, reshape.</p></div>
+<div class="card"><h4>Parquet</h4><p>A file format that stores tables by column, compressed and typed. Three times smaller than our CSV and much faster to read.</p></div>
+</div>
+@@co history A bit of history
+<p><b>NumPy</b> was created by Travis Oliphant in 2005 by merging two older array libraries, Numeric and Numarray, ending a split in scientific Python. <b>pandas</b> was started in 2008 by Wes McKinney, a quantitative analyst at the hedge fund AQR Capital, who was tired of doing data analysis in Excel and R; AQR let him open-source it in 2009. The name comes from <em>panel data</em>, an econometrics term. <b>Apache Parquet</b> was created in 2013 by engineers at Twitter and Cloudera, based on ideas in Google's 2010 Dremel paper. In 2016 McKinney co-created <b>Apache Arrow</b>, an in-memory columnar standard; the <code>pyarrow</code> library in our requirements is what pandas uses to read and write Parquet.</p>
+@@end
+
+<h2>NumPy: thinking in whole arrays</h2>
+<p>A NumPy <dfn tabindex="0" data-tip="A grid of values of one type (for example 64-bit floats) stored in one block of memory. Operations apply to every element at once.">array</dfn> is a block of numbers of one type. The magic is <dfn tabindex="0" data-tip="Writing an operation on a whole array instead of a Python loop over its elements. The loop runs in compiled code, often 50 to 100 times faster.">vectorisation</dfn>: you write the operation once and NumPy applies it to every element, in C.</p>
+@@code python
+import numpy as np
+los = np.array([0, 1, 4, 9, 20])          # five lengths of stay, in days
+los * 24                                   # array([  0,  24,  96, 216, 480])   hours, no loop
+los >= 5                                   # array([False, False, False,  True,  True])
+np.where(los >= 5, 2, 0)                   # array([0, 0, 0, 2, 2])   the HOSPITAL "A" score
+@@end
+<p>The feature pipeline needs to turn a number into points using a table of cut-offs, like LACE's length-of-stay rule (0 days is 0 points, 1 day is 1, ..., 14+ days is 7). Our <code>bucket</code> helper does it for every member at once with <code>np.select</code>, which picks, for each element, the value of the first condition that is true:</p>
+@@code python build_features.py
+def bucket(x, edges, scores):
+    """Map x to scores[i] for the first edge with x <= edges[i], else scores[-1]."""
+    return np.select([x <= e for e in edges], scores[:-1], scores[-1])
+
+f["l_score"] = bucket(los, [0, 1, 2, 3, 6, 13], [0, 1, 2, 3, 4, 5, 7])
+@@end
+@@new
+<p><code>scores[:-1]</code> is <dfn tabindex="0" data-tip="Taking part of a list with [start:stop]. Negative numbers count from the end, so [:-1] means everything except the last item.">slicing</dfn>: every score except the last. <code>scores[-1]</code> is the last one, used when no edge matches (a stay longer than 13 days scores 7).</p>
+@@end
+
+<h2>pandas: Series, DataFrames and the index</h2>
+<p>A <dfn tabindex="0" data-tip="A pandas table: named columns (each a Series), all sharing one row index.">DataFrame</dfn> is a table. Each column is a <dfn tabindex="0" data-tip="A one-dimensional labelled array: values plus an index of labels.">Series</dfn>, a NumPy array with labels. The labels on the rows are the <dfn tabindex="0" data-tip="The row labels of a Series or DataFrame. pandas aligns data by index when you combine tables.">index</dfn>. In our feature table the index is <code>member_id</code>, which is why adding a column computed from another table "just lines up" by member.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 210" role="img" aria-label="Anatomy of a DataFrame: index, columns, a Series">
+<rect x="20" y="40" width="130" height="150" rx="10" fill="#3b4fd8"/><text x="34" y="66" class="t-h">index</text>
+<text x="34" y="98" class="t-m" style="fill:#fff">M0000000</text><text x="34" y="128" class="t-m" style="fill:#fff">M0000001</text><text x="34" y="158" class="t-m" style="fill:#fff">M0000002</text>
+<rect x="160" y="40" width="140" height="150" rx="10" class="bx"/><text x="174" y="66" class="t-h">age</text><text x="174" y="98" class="t-m">63</text><text x="174" y="128" class="t-m">47</text><text x="174" y="158" class="t-m">81</text>
+<rect x="310" y="40" width="140" height="150" rx="10" fill="#4fc1c6"/><text x="324" y="66" class="t-h dark">ed_visits_6mo</text><text x="324" y="98" class="t-m dark">0</text><text x="324" y="128" class="t-m dark">2</text><text x="324" y="158" class="t-m dark">1</text>
+<rect x="460" y="40" width="140" height="150" rx="10" class="bx"/><text x="474" y="66" class="t-h">lab_a1c_value</text><text x="474" y="98" class="t-m">5.6</text><text x="474" y="128" class="t-m">NaN</text><text x="474" y="158" class="t-m">7.9</text>
+<text x="620" y="70" class="t-s">each column is a Series</text><text x="620" y="90" class="t-s">with its own type:</text><text x="620" y="112" class="t-s">int, float, string, date</text><text x="620" y="150" class="t-s">NaN = "not measured"</text>
+<text x="310" y="28" class="t-s" style="fill:#4fc1c6">one Series</text>
+</svg>
+<figcaption><b>A slice of our feature table.</b> Values are illustrative. The real table has 5,000 rows and 101 feature columns.</figcaption>
+</figure>
+
+<h3>Reading files carefully</h3>
+@@code python build_features.py
+t = {n: pd.read_csv(raw / f"{n}.csv", parse_dates=dates.get(n, False),
+                    dtype={"admit_type": str, "discharge_status": str})
+     for n in ["members", "enrollment", "claims_header", "claims_dx", "labs", "vitals"]}
+@@end
+<p>Two small arguments prevent two classic bugs. <code>parse_dates</code> turns text like <code>2025-11-30</code> into real timestamps so we can subtract them. <code>dtype={"discharge_status": str}</code> keeps codes as text: otherwise pandas would read <code>"01"</code> (home) as the number 1 and the leading zero, which is part of the code, would vanish.</p>
+
+<h2>The four moves of every pipeline</h2>
+<h3>1. Filter rows with a boolean mask</h3>
+@@code python build_features.py
+pre = ch[ch.service_from < IDX]                    # claims before the index date
+ed, op, ip = (pre[pre.claim_type == k] for k in ("ED", "OP", "IP"))
+@@end
+<p><code>ch.service_from &lt; IDX</code> produces a Series of True/False, one per row. Putting it inside <code>ch[...]</code> keeps only the True rows. This is the single most important line in the whole feature pipeline: it is what stops features from seeing the future (Chapter 6).</p>
+
+<h3>2. Group and aggregate: split, apply, combine</h3>
+<figure class="panel">
+<svg viewBox="0 0 760 230" role="img" aria-label="Split apply combine diagram">
+
+<text x="20" y="22" class="t-h">groupby("member_id").size()</text>
+<g><rect x="20" y="40" width="150" height="26" rx="5" fill="#4fc1c6"/><text x="30" y="58" class="t-m dark">M01  ED  2026-03-02</text>
+<rect x="20" y="70" width="150" height="26" rx="5" fill="#f7e463"/><text x="30" y="88" class="t-m dark">M02  ED  2026-04-11</text>
+<rect x="20" y="100" width="150" height="26" rx="5" fill="#4fc1c6"/><text x="30" y="118" class="t-m dark">M01  ED  2026-05-20</text>
+<rect x="20" y="130" width="150" height="26" rx="5" fill="#e8452c"/><text x="30" y="148" class="t-m">M03  ED  2026-06-01</text>
+<rect x="20" y="160" width="150" height="26" rx="5" fill="#4fc1c6"/><text x="30" y="178" class="t-m dark">M01  ED  2026-06-15</text></g>
+<text x="250" y="30" class="t-s">split by key</text>
+<rect x="250" y="40" width="130" height="80" rx="8" class="bx"/><text x="262" y="62" class="t-m">M01 · 3 rows</text>
+<rect x="250" y="128" width="130" height="34" rx="8" class="bx"/><text x="262" y="150" class="t-m">M02 · 1 row</text>
+<rect x="250" y="168" width="130" height="34" rx="8" class="bx"/><text x="262" y="190" class="t-m">M03 · 1 row</text>
+<text x="450" y="30" class="t-s">apply size()</text>
+<text x="450" y="84" class="t-m">3</text><text x="450" y="150" class="t-m">1</text><text x="450" y="190" class="t-m">1</text>
+<text x="560" y="30" class="t-s">combine into a Series</text>
+<rect x="560" y="60" width="180" height="100" rx="10" fill="#3b4fd8"/><text x="576" y="88" class="t-m" style="fill:#fff">M01    3</text><text x="576" y="114" class="t-m" style="fill:#fff">M02    1</text><text x="576" y="140" class="t-m" style="fill:#fff">M03    1</text>
+<path class="ar" d="M172 90H246"/><path class="ar" d="M384 80H440"/><path class="ar" d="M470 110H556"/>
+</svg>
+<figcaption><b>Split, apply, combine</b>, a pattern named by Hadley Wickham in 2011. SQL's GROUP BY and Spark's groupBy (Chapter 11) are the same idea.</figcaption>
+</figure>
+<p>Our <code>window_agg</code> helper wraps this pattern so one function can count, count distinct or sum any claims column over any time window:</p>
+@@code python build_features.py
+def window_agg(c, since, name, value=None, how="count"):
+    """Aggregate claims frame `c` per member for service_from >= since."""
+    w = c[c.service_from >= since]
+    g = w.groupby("member_id")
+    if how == "count":
+        return g.size().rename(name)
+    if how == "nunique":
+        return g[value].nunique().rename(name)
+    return g[value].sum().rename(name)
+@@end
+<p>Called in a loop over windows (60, 90, 180 days, 6 and 12 months) and claim types, this one helper produces dozens of the 101 features: <code>ed_visits_90d</code>, <code>op_paid_6mo</code>, <code>unique_providers_12mo</code> and so on.</p>
+
+<h3>3. Join tables</h3>
+<p>Diagnosis codes live in <code>claims_dx</code>, but the date and member live in <code>claims_header</code>. <code>merge</code> is SQL's JOIN:</p>
+@@code python build_features.py
+dx = t["claims_dx"].merge(ch[["claim_id", "member_id", "service_from", "claim_type"]], on="claim_id")
+@@end
+<p>For each diagnosis row, pandas finds the claim with the same <code>claim_id</code> and copies across its member, date and type. Because each feature Series is indexed by <code>member_id</code>, adding features to the main table uses <code>f.join(...)</code>, which aligns on the index; members with no ER visits simply get NaN, later filled with 0.</p>
+
+<h3>4. Reshape: long to wide</h3>
+<p>Labs arrive <em>long</em>: one row per member per test per date. Models want <em>wide</em>: one row per member, one column per test. <code>latest_measure</code> keeps the most recent value of each test in the window and pivots:</p>
+@@code python build_features.py
+def latest_measure(df, date_col, name_col, prefix, since):
+    w = df[(df[date_col] < IDX) & (df[date_col] >= since)].sort_values(date_col)
+    last = w.groupby(["member_id", name_col]).value.last().unstack()
+    return last.add_prefix(prefix)
+@@end
+@@walk latest_measure
+>>> w = df[(df[date_col] < IDX) & (df[date_col] >= since)]
+:: <p>Keep results inside the window. <code>&amp;</code> means "and" for whole columns of True/False; each condition needs its own parentheses.</p>
+>>> .sort_values(date_col)
+:: <p>Order by date, oldest first, so that "last" means "most recent".</p>
+>>> w.groupby(["member_id", name_col]).value.last()
+:: <p>Group by two keys at once, member and test name, and take the last <code>value</code> in each group. The result has a two-level index such as <code>(M0000001, "creatinine")</code>.</p>
+>>> .unstack()
+:: <p>Move the inner index level (test name) into columns. Long becomes wide: one row per member, columns <code>a1c</code>, <code>albumin</code>, ...</p>
+>>> .add_prefix(prefix)
+:: <p>Rename columns to <code>lab_a1c</code>, <code>lab_albumin</code>, ... The caller then adds <code>_value</code>.</p>
+@@end
+
+<h2>A worked example: stitching hospital stays into episodes</h2>
+<p>When a patient is transferred from one hospital to another, the plan receives two inpatient claims, but clinically it is one illness, one <em>episode</em>. Readmission logic must not count the transfer as a "readmission". This function merges claims that start within a day of the previous discharge:</p>
+@@code python build_features.py
+def ip_episodes(ip):
+    """Merge IP claims into episodes: a stay starting <= 1 day after the prior discharge is a transfer."""
+    ip = ip.sort_values(["member_id", "service_from"]).copy()
+    prev_end = ip.groupby("member_id").service_to.shift()
+    ip["new_ep"] = prev_end.isna() | (ip.service_from > prev_end + timedelta(days=1))
+    ip["episode_no"] = ip.groupby("member_id").new_ep.cumsum()
+    ep = ip.groupby(["member_id", "episode_no"]).agg(
+        start=("service_from", "min"), end=("service_to", "max"), n_claims=("claim_id", "size"),
+        admit_type=("admit_type", "first"), discharge_status=("discharge_status", "last"))
+    ep["los"] = (ep.end - ep.start).dt.days
+    return ep
+@@end
+<figure class="panel">
+<svg viewBox="0 0 760 200" role="img" aria-label="Three hospital claims, two merged into one episode">
+<text x="20" y="24" class="t-h">One member's inpatient claims</text>
+<rect x="40" y="50" width="120" height="30" rx="6" fill="#4fc1c6"/><text x="50" y="70" class="t-m dark">Mar 1 → Mar 6</text>
+<rect x="166" y="50" width="90" height="30" rx="6" fill="#4fc1c6"/><text x="174" y="70" class="t-m dark">Mar 6 → 9</text>
+<rect x="470" y="50" width="110" height="30" rx="6" fill="#f7e463"/><text x="480" y="70" class="t-m dark">Jun 2 → Jun 5</text>
+<text x="40" y="108" class="t-s">prev_end (shift):   none            Mar 6                        Mar 9</text>
+<text x="40" y="130" class="t-s">new_ep:             True            False (starts ≤ 1 day later)  True</text>
+<text x="40" y="152" class="t-s">episode_no (cumsum): 1               1                            2</text>
+<rect x="40" y="166" width="216" height="24" rx="6" fill="none" stroke="#4fc1c6" stroke-width="2"/><text x="60" y="183" class="t-s" style="fill:#4fc1c6">episode 1: 8 days, 2 claims</text>
+<rect x="470" y="166" width="110" height="24" rx="6" fill="none" stroke="#f7e463" stroke-width="2"/><text x="478" y="183" class="t-s" style="fill:#f7e463">episode 2: 3 days</text>
+</svg>
+</figure>
+@@walk ip_episodes
+>>> ip = ip.sort_values(["member_id", "service_from"]).copy()
+:: <p>Sort each member's stays in time order. <code>.copy()</code> makes an independent table so we can add columns without changing the caller's data.</p>
+>>> prev_end = ip.groupby("member_id").service_to.shift()
+:: <p><code>shift()</code> moves each value down one row <em>within each member</em>. So each stay now sees the discharge date of the stay before it. The first stay of each member gets NaN (no previous stay).</p>
+>>> ip["new_ep"] = prev_end.isna() | (ip.service_from > prev_end + timedelta(days=1))
+:: <p>A stay starts a new episode if there was no previous stay, or if it starts more than a day after the previous discharge. <code>|</code> means "or" for whole columns.</p>
+>>> ip["episode_no"] = ip.groupby("member_id").new_ep.cumsum()
+:: <p>A neat trick: True counts as 1 and False as 0, so a running total (<code>cumsum</code>) of "new episode" flags numbers the episodes 1, 1, 2, ...</p>
+>>> ep = ip.groupby([...]).agg(start=("service_from", "min"), ...)
+:: <p>Collapse each episode to one row using <dfn tabindex="0" data-tip="agg(new_name=(column, function)) computes several differently named summaries in one groupby.">named aggregation</dfn>: earliest start, latest end, number of claims, the first admit type and the last discharge status.</p>
+>>> ep["los"] = (ep.end - ep.start).dt.days
+:: <p>Subtracting dates gives a duration; <code>.dt.days</code> turns it into whole days: the length of stay.</p>
+@@end
+@@pro
+<h4>Patterns and gotchas</h4>
+<ul>
+<li><b>shift + cumsum</b> is the idiomatic, vectorised way to do "sessionisation" (gaps and islands) in pandas, SQL (<code>LAG</code> + running <code>SUM</code>) and Spark (window functions). You will see the identical pattern in the PySpark port.</li>
+<li><b>Loops versus vectorisation.</b> <code>build_features.hcc_features</code> loops over 5,000 member groups in Python. The later <code>models/cohort.py</code> replaced it with <code>pd.crosstab</code> plus boolean masks (<code>_hcc_matrix</code>), because cohort building runs it for 13 index dates. Same answer, far faster: a good refactor to study.</li>
+<li><b><code>size()</code> vs <code>count()</code></b>: size counts rows; count counts non-null values per column.</li>
+<li><b>Nullable integers.</b> A column of counts with one NaN becomes float64. The pipeline fills counts with 0 and then casts to int, but deliberately leaves labs, vitals and "days since" as NaN (the <code>keep_nan</code> set), because "never measured" is information that tree models can use.</li>
+</ul>
+@@end
+
+<h2>Missing values are information</h2>
+<p>pandas marks a missing number as <code>NaN</code> ("not a number"). A naive pipeline fills everything with 0. Ours is more careful:</p>
+<ul>
+<li><b>Counts and costs</b> become 0. No ER claim really means zero ER visits.</li>
+<li><b>Labs, vitals and "days since last X"</b> stay NaN. A missing HbA1c does not mean an HbA1c of 0; it means nobody tested. Members who are never tested are often healthier, or disengaged, and the models can learn either pattern.</li>
+</ul>
+
+<h2>Parquet: why our tables are stored by column</h2>
+<p>A CSV stores rows: all of member 1, then all of member 2. Parquet stores columns: all ages together, then all ER counts together. That sounds like a detail, but it changes everything for analytics:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 210" role="img" aria-label="Row storage versus column storage">
+<text x="20" y="24" class="t-h">Row layout (CSV)</text>
+<g transform="translate(20,36)"><rect width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="58" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="116" width="56" height="26" rx="4" fill="#f7e463"/><rect x="178" width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="236" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="294" width="56" height="26" rx="4" fill="#f7e463"/><rect x="356" width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="414" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="472" width="56" height="26" rx="4" fill="#f7e463"/></g>
+<text x="20" y="84" class="t-s">To read only the yellow column you still scan every byte of every row.</text>
+<text x="20" y="122" class="t-h">Column layout (Parquet)</text>
+<g transform="translate(20,134)"><rect width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="58" width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="116" width="56" height="26" rx="4" fill="#3b4fd8"/><rect x="178" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="236" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="294" width="56" height="26" rx="4" fill="#4fc1c6"/><rect x="356" width="56" height="26" rx="4" fill="#f7e463" stroke="#fff" stroke-width="2"/><rect x="414" width="56" height="26" rx="4" fill="#f7e463" stroke="#fff" stroke-width="2"/><rect x="472" width="56" height="26" rx="4" fill="#f7e463" stroke="#fff" stroke-width="2"/></g>
+<text x="20" y="182" class="t-s">Read just the yellow block. Similar values sit together, so they compress well.</text>
+<text x="560" y="60" class="t-s">member_features</text><text x="560" y="84" class="t-h">CSV 1.5 MB</text><text x="560" y="150" class="t-s">same table</text><text x="560" y="174" class="t-h" style="fill:#4fc1c6">Parquet 561 KB</text>
+</svg>
+<figcaption><b>Real file sizes</b> from <code>data/features/</code>. Parquet also stores each column's type, so dates come back as dates and codes as strings without any <code>dtype=</code> hints.</figcaption>
+</figure>
+<p>Parquet files also keep small statistics (min and max per chunk), so a query engine can skip whole chunks that cannot match a filter. This is called <em>predicate pushdown</em>, and Spark and Databricks lean on it heavily (Chapters 11 and 12). Delta Lake tables are Parquet files plus a log.</p>
+@@code python
+f.to_parquet(out / "member_features.parquet")        # write (uses pyarrow under the hood)
+pd.read_parquet("models/output/scores.parquet")       # read, types intact
+@@end
+
+@@res Watch and read
+@@v ZyhVh-qRZPA | Python Pandas Tutorial (Part 1): Getting Started with Data Analysis | Corey Schafer. The start of the best free pandas series; the full playlist covers filtering, grouping and dates.
+@@v https://www.youtube.com/playlist?list=PLSLQ7uyfNIItZf404-TviaeM01pnebr5K | Corey Schafer: the full pandas playlist | Watch parts 2 to 8 alongside this chapter.
+@@v GB9ByFAIAH4 | Complete Python NumPy Tutorial | Arrays, indexing, maths and reshaping in one sitting.
+@@v KLFadWdomyI | An introduction to Apache Parquet | How columnar files, row groups and compression work.
+@@d https://pandas.pydata.org/docs/user_guide/10min.html | 10 minutes to pandas | The official quick tour.
+@@d https://numpy.org/doc/stable/user/absolute_beginners.html | NumPy: the absolute basics for beginners | Official, gentle and complete.
+@@end
+</div>

@@ -1,0 +1,250 @@
+<!--{"id": "python", "num": 2, "part": "Part I · The world and the language", "title": "Python, the language under everything", "toc": "Python", "blurb": "Every file in this project is Python. This chapter teaches the language through our own code: values, collections, functions, classes, modules, and the small idioms that make professional Python readable.", "chips": ["Python 3.11+", "venv and pip", "functions and classes", "idioms you will see everywhere"]}-->
+<div class="wrap">
+<p class="lede">If this project were a house, Python would be the bricks. The data generator, the feature pipeline, the models, MLflow glue, the Spark jobs, the dashboard and the threat detector are all written in it. Learn to read Python comfortably and every later chapter becomes a story about ideas, not syntax.</p>
+
+<h2>Where Python came from</h2>
+@@co history A bit of history
+<p>In December 1989 a Dutch programmer, <b>Guido van Rossum</b>, was looking for a hobby project to keep him busy over Christmas at the CWI research institute in Amsterdam. He wanted a language as easy to read as English but powerful enough for real systems work. He named it after the comedy group Monty Python, not the snake. Version 0.9 was published in February 1991. Python 3, which cleaned up old design mistakes and broke compatibility, arrived in 2008, and Python 2 was officially retired on 1 January 2020. This project needs Python 3.11 or newer and was tested on 3.13.</p>
+@@end
+<p>Python became the language of data for one reason: <em>libraries</em>. NumPy (2006) gave it fast arrays, pandas (2008) gave it spreadsheets in code, scikit-learn (2007) gave it machine learning, and later PyTorch, Spark's PySpark, MLflow and Streamlit all chose Python as their front door. Python itself is slow at raw arithmetic, but those libraries do the heavy lifting in C, C++, Rust or the JVM. Python is the friendly steering wheel bolted onto very fast engines.</p>
+
+<h2>How Python runs your code</h2>
+<p>Python is an <dfn tabindex="0" data-tip="A program that reads your source code and executes it directly, instead of first compiling it into a separate executable file.">interpreted</dfn> language. When you type <code>python generate_raw.py</code>, the interpreter reads the file top to bottom, compiles it into an internal <em>bytecode</em> and runs it. It caches that bytecode in a folder called <code>__pycache__</code>, which is why you will see files like <code>build_features.cpython-313.pyc</code> next to our scripts. You never edit those; they are safe to delete and are listed in <code>.gitignore</code>.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 170" role="img" aria-label="Source file to bytecode to interpreter to output">
+
+<rect x="10" y="40" width="160" height="80" rx="12" class="bx"/><text x="24" y="72" class="t-h">your .py file</text><text x="24" y="96" class="t-m">generate_raw.py</text>
+<rect x="210" y="40" width="160" height="80" rx="12" class="bx"/><text x="224" y="72" class="t-h">bytecode</text><text x="224" y="96" class="t-m">__pycache__/*.pyc</text>
+<rect x="410" y="40" width="160" height="80" rx="12" fill="#3b4fd8"/><text x="424" y="72" class="t-h">interpreter</text><text x="424" y="96" class="t-s" style="fill:#e0e5ff">CPython, written in C</text>
+<rect x="610" y="40" width="140" height="80" rx="12" fill="#4fc1c6"/><text x="624" y="72" class="t-h dark">output</text><text x="624" y="96" class="t-s dark">CSV files on disk</text>
+<path class="ar" d="M170 80H206"/><path class="ar" d="M370 80H406"/><path class="ar" d="M570 80H606"/>
+<text x="10" y="150" class="t-s">Libraries such as NumPy run their inner loops as compiled C, which is why Python data code can still be fast.</text>
+</svg>
+</figure>
+
+<h2>Installing Python and keeping projects apart</h2>
+<p>Install Python from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> (Windows and macOS), with <code>brew install python</code> on a Mac, or your Linux package manager. Then check it:</p>
+@@code bash terminal
+python3 --version          # Python 3.13.x
+@@end
+<p>Every project needs different library versions. If you install everything into one global Python, projects eventually fight. The fix is a <dfn tabindex="0" data-tip="A private folder containing its own copy of Python and its own installed packages, so each project's dependencies are isolated.">virtual environment</dfn>: a private folder per project with its own packages. Python ships the <code>venv</code> module for this, and <code>pip</code> installs packages from the Python Package Index (PyPI).</p>
+@@code bash run from the repository root
+python3 -m venv .venv                 # create the private environment in a folder called .venv
+source .venv/bin/activate             # Windows: .venv\Scripts\activate
+pip install -r requirements.txt       # install the dashboard's exact dependencies
+python generate_raw.py --members 5000 --seed 42
+@@end
+<p>A <code>requirements.txt</code> file lists packages, one per line. Ours pins <code>streamlit==1.68.0</code> exactly because the hosting service rebuilds the app from this file, and a surprise upgrade could break it. Looser lines like <code>pandas&gt;=2.0</code> mean "any version from 2.0 up".</p>
+@@co tip Good habit
+<p>Never commit the <code>.venv</code> folder. It is large, machine-specific and rebuilt in seconds from <code>requirements.txt</code>. Our <code>.gitignore</code> already excludes it.</p>
+@@end
+
+<h2>Values, names and types</h2>
+<p>A Python program pushes <em>values</em> around and gives them <em>names</em>. Writing <code>members = 5000</code> creates the integer 5000 and attaches the name <code>members</code> to it. Python figures out the type itself (it is <dfn tabindex="0" data-tip="Types belong to values, not to names, and are checked while the program runs rather than before.">dynamically typed</dfn>), but every value still has one:</p>
+<table class="stack">
+<thead><tr><th>Type</th><th>Looks like</th><th>Where we use it</th></tr></thead>
+<tbody>
+<tr><td><code>int</code>, <code>float</code></td><td><code>5000</code>, <code>-3.2</code></td><td>member counts, log-odds in <code>CONDITION_BASE</code></td></tr>
+<tr><td><code>str</code></td><td><code>"M0000123"</code></td><td>member ids, ICD-10 codes</td></tr>
+<tr><td><code>bool</code></td><td><code>True</code>, <code>False</code></td><td>flags such as <code>transfer = rng.random() &lt; 0.06</code></td></tr>
+<tr><td><code>None</code></td><td><code>None</code></td><td>"no value yet", e.g. <code>term_date=None</code></td></tr>
+<tr><td><code>list</code></td><td><code>["J18.9", "A41.9"]</code></td><td>ordered, changeable sequences (<code>ACUTE_IP_DX</code>)</td></tr>
+<tr><td><code>tuple</code></td><td><code>(["I21.4"], 1)</code></td><td>fixed bundles, e.g. each Charlson entry: (codes, weight)</td></tr>
+<tr><td><code>dict</code></td><td><code>{"dementia": -3.6}</code></td><td>lookups by key: <code>CONDITION_BASE</code>, <code>ICD_TO_HCC</code></td></tr>
+<tr><td><code>set</code></td><td><code>{"01", "06"}</code></td><td>membership tests: <code>DISCHARGE_HOME</code></td></tr>
+</tbody></table>
+
+<h3>Strings and f-strings</h3>
+<p>An <dfn tabindex="0" data-tip="A string literal prefixed with f, in which expressions inside {curly braces} are evaluated and inserted.">f-string</dfn> drops values into text. After the {curly braces} you can add a format: width, alignment, thousands separators. This line from <code>generate_raw.py</code> prints a neat table:</p>
+@@code python generate_raw.py
+print(f"{name:14s} {len(rows):>9,d} rows")
+# members          5,000 rows
+# claims_header   62,076 rows
+@@end
+<p><code>:14s</code> pads the name to 14 characters, <code>:&gt;9,d</code> right-aligns an integer in 9 characters with comma separators. Member ids are made the same way: <code>f"M{i:07d}"</code> turns 123 into <code>M0000123</code> (zero-padded to 7 digits).</p>
+
+<h2>Collections and comprehensions</h2>
+<p>Most data work is "for each thing in a collection, do something". Python has loops for that, and a compact form called a <dfn tabindex="0" data-tip="A one-line expression that builds a list, set or dict from another collection, optionally filtering items.">comprehension</dfn>. Here is how the generator decides which conditions a member has:</p>
+@@code python generate_raw.py
+conds = {c for c, b in CONDITION_BASE.items() if rng.random() < sigmoid(b + 0.9 * frailty)}
+@@end
+@@walk the condition comprehension
+>>> CONDITION_BASE.items()
+:: <p><code>CONDITION_BASE</code> is a dict mapping each condition name to a number. <code>.items()</code> gives pairs <code>(key, value)</code>, for example <code>("dementia", -3.6)</code>.</p>
+>>> for c, b in ...
+:: <p>Loop over the pairs. <dfn tabindex="0" data-tip="Assigning the parts of a pair or tuple to several names at once: a, b = (1, 2).">Unpacking</dfn> puts the name in <code>c</code> and the number in <code>b</code>.</p>
+>>> if rng.random() < sigmoid(b + 0.9 * frailty)
+:: <p>Roll a random number between 0 and 1. Keep the condition only if the roll is below its probability. Frailer members get higher probabilities.</p>
+>>> {c ... }
+:: <p>The curly braces make a <b>set</b>: an unordered bag with no duplicates. The result might be <code>{"diabetes_uncomplicated", "renal_disease"}</code>.</p>
+@@end
+@@pro
+<p>Set comprehension rather than a list because the only later operations are membership tests (<code>"renal_disease" in conds</code>) and <code>add()</code>, both O(1) for sets. Note the dict iteration order is insertion order (guaranteed since 3.7), so with a seeded generator the random draws happen in a fixed sequence and output is reproducible.</p>
+@@end
+<p>Two more patterns you will see constantly. Dict comprehensions build lookups, for example inverting the Charlson table so we can go from code to condition:</p>
+@@code python build_features.py
+code_to_cond = {code: c for c, (codes, _) in CHARLSON.items() for code in codes}
+@@end
+<p>And <code>{**a, "key": value}</code> copies dict <code>a</code> and adds or overrides one key. The trainer uses it to remember the best iteration with the parameters: <code>{**p, "best_iteration": booster.best_iteration}</code>.</p>
+
+<h2>Functions</h2>
+<p>A function is a named, reusable recipe. It takes inputs (<em>parameters</em>) and returns an output. Parameters can have defaults, and callers can pass arguments by name, which makes long calls readable:</p>
+@@code python generate_raw.py
+def sigmoid(x):
+    return 1 / (1 + np.exp(-x))
+
+def gen_labs(rng, mid, d, age, gender, frailty, conds, p_each=0.9):
+    ...
+
+labs.extend(gen_labs(rng, mid, rand_date(rng, eff), age, gender, frailty, conds, p_each=0.6))
+@@end
+<p>The <code>sigmoid</code> function squashes any number into the range 0 to 1. It will appear again as the heart of logistic regression in Chapter 7. <code>p_each=0.9</code> is a default: discharge labs are almost always taken, routine labs only 60% of the time, so the routine-lab call overrides it by name.</p>
+
+<h3>Functions inside functions, and lambdas</h3>
+<p>Inside <code>gen_member</code> there is a nested function <code>add_claim(...)</code>. It can see and append to the <code>claims</code> list of the member being generated, because inner functions remember the variables around them. This is called a <dfn tabindex="0" data-tip="A function that captures variables from the scope where it was defined, and keeps access to them later.">closure</dfn>, and it saves passing six lists into every call.</p>
+<p>A <dfn tabindex="0" data-tip="A tiny anonymous function written in one expression: lambda x: x * 2.">lambda</dfn> is a one-line nameless function. <code>reference.py</code> stores each lab's "abnormal" rule as one:</p>
+@@code python reference.py
+LABS = {
+    "a1c":    ("4548-4", "%",      lambda v: v >= 6.5),
+    "sodium": ("2951-2", "mmol/L", lambda v: v < 135 or v > 145),
+}
+@@end
+<p>Storing behaviour in data like this means adding a new lab is one line, not a new <code>if</code> branch somewhere else.</p>
+
+<h2>Modules, imports and the main guard</h2>
+<p>Any <code>.py</code> file is a <dfn tabindex="0" data-tip="A Python file whose functions and variables other files can import.">module</dfn>. A folder of modules with an <code>__init__.py</code> is a <dfn tabindex="0" data-tip="A folder of modules that can be imported as a unit, e.g. mlops.registry.">package</dfn>, like <code>mlops/</code> or <code>threats/</code>. Imports pull names from other modules:</p>
+@@code python
+import numpy as np                                  # whole library, with a short alias
+from reference import CHARLSON, ICD_TO_HCC          # specific names from our own reference.py
+from mlops import config, data, metrics             # modules from our mlops package
+@@end
+<p>Most of our scripts end with the same two lines:</p>
+@@code python
+if __name__ == "__main__":
+    main()
+@@end
+<p>When you run a file directly, Python sets the special variable <code>__name__</code> to <code>"__main__"</code>. When another file imports it, <code>__name__</code> is the module's name instead. So this guard means "run <code>main()</code> only when executed as a script, not when imported". That is how <code>build_features.py</code> can import <code>INDEX_DATE</code> from <code>generate_raw.py</code> without generating 5,000 members as a side effect.</p>
+<p>You will also see <code>python -m mlops.train</code>. The <code>-m</code> flag runs a module by its import path, so package imports like <code>from mlops import config</code> resolve correctly from the repository root.</p>
+
+<h2>A script, line by line</h2>
+<p>Here is the whole <code>main()</code> of the data generator. It shows command-line arguments, random number generators, loops, dicts of lists, file paths and pandas output in 20 lines.</p>
+@@code python generate_raw.py
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--members", type=int, default=5000)
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+    rng = np.random.default_rng(args.seed)
+
+    providers = [f"NPI{1000000000 + i}" for i in range(600)]
+    facilities = [f"FAC{i:03d}" for i in range(40)]
+    out = {k: [] for k in ["members", "enrollment", "claims_header", "claims_dx", "labs", "vitals"]}
+    for i in range(args.members):
+        m, e, c, dx, lb, vt = gen_member(rng, f"M{i:07d}", providers, facilities)
+        out["members"].append(m); out["enrollment"].append(e)
+        out["claims_header"] += c; out["claims_dx"] += dx; out["labs"] += lb; out["vitals"] += vt
+
+    raw = Path(__file__).parent / "data" / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    for name, rows in out.items():
+        pd.DataFrame(rows).to_csv(raw / f"{name}.csv", index=False)
+        print(f"{name:14s} {len(rows):>9,d} rows")
+@@end
+@@walk generate_raw.py main()
+>>> ap = argparse.ArgumentParser()
+ap.add_argument("--members", type=int, default=5000)
+:: <p><code>argparse</code> is the standard library's command-line parser. This lets you run <code>python generate_raw.py --members 200</code>. <code>type=int</code> converts the text "200" into a number; <code>default</code> is used when the flag is missing.</p>
+>>> args = ap.parse_args()
+:: <p>Reads what the user typed. Afterwards <code>args.members</code> and <code>args.seed</code> hold the values.</p>
+>>> rng = np.random.default_rng(args.seed)
+:: <p>Creates a NumPy random number generator. The <dfn tabindex="0" data-tip="A starting number for a pseudo-random generator. The same seed always produces the same sequence of 'random' numbers.">seed</dfn> 42 makes the "random" data identical every run, so results are reproducible.</p>
+>>> providers = [f"NPI{1000000000 + i}" for i in range(600)]
+:: <p>A list comprehension that makes 600 fake provider ids. <code>range(600)</code> counts 0, 1, ..., 599.</p>
+>>> out = {k: [] for k in [...]}
+:: <p>A dict comprehension: one empty list per output table, so <code>out["labs"]</code> starts as <code>[]</code>.</p>
+>>> for i in range(args.members):
+    m, e, c, dx, lb, vt = gen_member(...)
+:: <p>Generate each member. <code>gen_member</code> returns six things at once (a tuple), unpacked into six names.</p>
+>>> out["members"].append(m)
+out["claims_header"] += c
+:: <p><code>append</code> adds one item to a list. <code>+=</code> on a list adds every item of another list (a member has one demographics row but many claims). The semicolon puts two statements on one line, which is legal but rare.</p>
+>>> raw = Path(__file__).parent / "data" / "raw"
+:: <p><code>pathlib.Path</code> handles file paths on every operating system. <code>__file__</code> is this script's own path, <code>.parent</code> its folder, and <code>/</code> joins path pieces. So the output always lands next to the script, wherever you run it from.</p>
+>>> raw.mkdir(parents=True, exist_ok=True)
+:: <p>Create the folder, including missing parents, and do not complain if it already exists.</p>
+>>> pd.DataFrame(rows).to_csv(raw / f"{name}.csv", index=False)
+:: <p><code>rows</code> is a list of dicts, one dict per row. pandas turns it into a table (a DataFrame, Chapter 3) and writes a CSV. <code>index=False</code> skips pandas' row numbers.</p>
+@@end
+@@pro
+<h4>Design notes worth stealing</h4>
+<ul>
+<li><b>One seeded <code>Generator</code> threaded through every call</b> (not the legacy global <code>np.random.seed</code>). Reproducible, and safe if you later parallelise by giving each worker <code>rng.spawn()</code> children.</li>
+<li><b>Accumulate rows as lists of dicts, build the DataFrame once.</b> Appending to a DataFrame in a loop is quadratic; a list append is amortised O(1).</li>
+<li><b><code>Path(__file__).parent</code></b> instead of relative paths, so the script works from any working directory, including cron and CI.</li>
+<li>The generator's realism comes from one latent variable, <code>frailty</code>, feeding every process. Remember this: it explains why gradient boosting barely beats logistic regression later (Chapter 8).</li>
+</ul>
+@@end
+
+<h2>Classes and objects</h2>
+<p>A <dfn tabindex="0" data-tip="A blueprint that bundles data (attributes) with the functions that act on it (methods). Objects are instances made from the blueprint.">class</dfn> bundles data with the functions that work on it. You need classes when something has <em>state that changes over time</em>. The streaming detector's sliding window is a good example: it must remember recent events between calls.</p>
+@@code python threats/features.py
+class Window:
+    """Sliding window over event time: count of items and number of distinct items."""
+    __slots__ = ("span", "q", "c")
+
+    def __init__(self, span):
+        self.span, self.q, self.c = span, deque(), Counter()
+
+    def add(self, ts, item=None):
+        self.q.append((ts, item))
+        self.c[item] += 1
+        self.expire(ts)
+@@end
+@@walk the Window class
+>>> class Window:
+:: <p>Defines a new type called <code>Window</code>. Later code makes one with <code>w = Window(300_000)</code> (the underscore is just a readable digit separator: 300,000 milliseconds = 5 minutes).</p>
+>>> __slots__ = ("span", "q", "c")
+:: <p>An optimisation: tells Python each Window has exactly these three attributes, which saves memory. The detector keeps hundreds of thousands of windows, one per IP or user, so it matters.</p>
+>>> def __init__(self, span):
+:: <p>The <dfn tabindex="0" data-tip="The method Python calls automatically to set up a new object right after creating it.">constructor</dfn>. <code>self</code> is the object being built; every method receives it first.</p>
+>>> self.q, self.c = deque(), Counter()
+:: <p>A <code>deque</code> (double-ended queue) is a list that is fast to pop from the front, perfect for "drop events older than 5 minutes". A <code>Counter</code> is a dict that counts things.</p>
+>>> def add(self, ts, item=None):
+:: <p>A method: record an event at time <code>ts</code>, count it, then expire anything too old.</p>
+@@end
+<p>Classes can also <dfn tabindex="0" data-tip="Building a new class on top of an existing one, reusing and overriding its methods.">inherit</dfn>. In <code>mlops/pyfunc_model.py</code>, <code>class RiskModel(mlflow.pyfunc.PythonModel)</code> says "a RiskModel is an MLflow model", so MLflow knows how to save, load and serve it, while we fill in <code>load_context</code> and <code>predict</code> (Chapter 10).</p>
+<p>Some classes only hold data. Python's <code>@dataclass</code> <dfn tabindex="0" data-tip="A function that wraps another function or class to add behaviour, written with @ above the definition.">decorator</dfn> writes the boring constructor for you; <code>mlops/config.py</code> uses it to describe each prediction task.</p>
+
+<h2>Errors, context managers and type hints</h2>
+<p><b>Exceptions.</b> When something goes wrong Python <em>raises</em> an exception. Code can catch it with <code>try</code>/<code>except</code> and carry on. The model trainer uses this so that training still works on a laptop without MLflow installed:</p>
+@@code python models/train.py
+try:
+    import mlflow
+    ...
+except Exception as e:
+    print(f"MLflow not available ({e}); continuing without tracking")
+@@end
+<p><b>Context managers.</b> <code>with open(path) as f:</code> opens a file and guarantees it is closed afterwards, even if an error happens inside. MLflow uses the same idea: <code>with mlflow.start_run():</code> starts a tracked run and ends it cleanly.</p>
+<p><b>Type hints.</b> You will see signatures like <code>def status(task_key: str) -&gt; dict:</code>. The hints say "takes a string, returns a dict". Python does not enforce them at run time, but editors and tools use them to catch mistakes. <code>from __future__ import annotations</code> at the top of a file lets hints mention types defined later.</p>
+<p><b>Environment variables.</b> <code>os.environ.get("HC_DATA_VERSION", "v1")</code> reads a setting from the shell, with a default. That single line is how the whole platform switches between the v1 and v2 synthetic datasets without editing code.</p>
+
+<h2>Reading Python like a professional</h2>
+<p>Professional code is mostly read, not written. A few habits make any unfamiliar file approachable:</p>
+<ol class="steps">
+<li><b>Read the docstring first.</b> Our files open with a triple-quoted string explaining purpose, outputs and how to run. It is the author talking to you.</li>
+<li><b>Find the entry point.</b> Scroll to <code>if __name__ == "__main__":</code> and follow <code>main()</code>.</li>
+<li><b>Skim names, not lines.</b> Good names (<code>window_agg</code>, <code>ip_episodes</code>, <code>latest_measure</code>) tell you the plot. Dive into a function only when you need it.</li>
+<li><b>Run it small.</b> <code>python generate_raw.py --members 50</code> runs in a second and lets you poke at the outputs.</li>
+<li><b>Use a REPL.</b> Type <code>python</code> (or use Jupyter) and import a function to try it on one value.</li>
+</ol>
+
+@@res Watch and read
+@@v x7X9w_GIm1s | Python in 100 Seconds | Fireship. The fastest possible overview; watch it first.
+@@v rfscVS0vtbw | Learn Python: Full Course for Beginners | freeCodeCamp. A complete four-hour course for absolute beginners.
+@@v ZDa-Z5JzLYM | Python OOP Tutorial 1: Classes and Instances | Corey Schafer. The clearest introduction to classes and self.
+@@v Kg1Yvry_Ydk | Python Tutorial: VENV (Mac and Linux) | Corey Schafer. Virtual environments in practice on macOS and Linux.
+@@v APOPm01BVrk | Python Tutorial: VENV (Windows) | Corey Schafer. The same lesson for Windows users.
+@@d https://docs.python.org/3/tutorial/ | The official Python tutorial | Short, precise and written by the language's maintainers.
+@@d https://peps.python.org/pep-0008/ | PEP 8 style guide | Why professional Python looks the way it does.
+@@end
+</div>

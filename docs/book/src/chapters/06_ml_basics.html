@@ -1,0 +1,112 @@
+<!--{"id": "ml-basics", "num": 6, "part": "Part II · Machine learning", "title": "How machines learn from examples", "toc": "How models learn", "blurb": "Supervised learning without the maths fog: features and labels, loss and overfitting, and the part most tutorials skip, which is designing the dataset so the test is honest. Cohorts, snapshots, out-of-time tests, group splits and leakage.", "chips": ["Supervised learning", "Overfitting", "Cohorts and snapshots", "Leakage", "Train, valid, test"]}-->
+<div class="wrap">
+<p class="lede">A child learns what a dog is from examples, not from a definition. Show enough dogs and not-dogs, and they generalise to a dog they have never seen. Supervised machine learning is the same trick done with arithmetic: show the computer many members whose future we already know, and let it find a rule that also works on members whose future we do not.</p>
+
+<h2>The vocabulary in one picture</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 240" role="img" aria-label="Features X and label y go into training, which produces a model that predicts y for new X">
+
+<rect x="20" y="30" width="250" height="120" rx="12" class="bx"/><text x="34" y="56" class="t-h">X: features</text><text x="34" y="80" class="t-m">age, ed_visits_6mo, lace_total,</text><text x="34" y="100" class="t-m">lab_egfr_value, ... (103 columns)</text><text x="34" y="128" class="t-s">one row per member per date</text>
+<rect x="280" y="30" width="110" height="120" rx="12" fill="#f7e463"/><text x="294" y="56" class="t-h dark">y: label</text><text x="294" y="84" class="t-m dark">1 = admitted</text><text x="294" y="104" class="t-m dark">0 = not</text>
+<rect x="440" y="50" width="130" height="80" rx="12" fill="#3b4fd8"/><text x="456" y="86" class="t-h">training</text><text x="456" y="108" class="t-s" style="fill:#e0e5ff">minimise loss</text>
+<rect x="620" y="50" width="120" height="80" rx="12" fill="#4fc1c6"/><text x="636" y="86" class="t-h dark">model</text><text x="636" y="108" class="t-s dark">f(X) → risk</text>
+<path class="ar" d="M392 90H436"/><path class="ar" d="M572 90H616"/>
+<rect x="20" y="180" width="250" height="44" rx="12" class="bx"/><text x="34" y="207" class="t-m">new member's X (no y yet)</text>
+<path class="ar" d="M272 202H660V134"/><text x="460" y="196" class="t-s">prediction: 0.31 chance of admission</text>
+</svg>
+</figure>
+<ul>
+<li><b>Classification</b> predicts a category. Three of our targets are binary: admitted or not, readmitted or not, ER visit or not. The model outputs a probability.</li>
+<li><b>Regression</b> predicts a number. Our fourth target, 12-month cost in dollars, is regression.</li>
+<li><b>Training</b> means adjusting the model's internal numbers (<dfn tabindex="0" data-tip="The numbers a model learns from data, such as regression coefficients or the split values and leaf scores of trees.">parameters</dfn>) to make a <dfn tabindex="0" data-tip="A number measuring how wrong the model's predictions are on the training data. Training searches for parameters that make it small.">loss</dfn> small. For probabilities the loss is <em>log loss</em>, which punishes confident wrong answers heavily.</li>
+<li><b>Hyper-parameters</b> are settings you choose before training, like the depth of trees or the learning rate. They live in <code>LGB_PARAMS</code> and <code>XGB_PARAMS</code> in <code>models/train.py</code>.</li>
+</ul>
+
+<h2>Overfitting: memorising instead of learning</h2>
+<p>A model with enough freedom can memorise the training data, including its noise, like a student who memorises last year's exam answers and fails this year's paper. It looks brilliant on data it has seen and disappoints on new data. That is <dfn tabindex="0" data-tip="When a model fits the training data's noise and so performs worse on new data than on the data it was trained on.">overfitting</dfn>.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 230" role="img" aria-label="Training error keeps falling, validation error falls then rises; best model at the minimum">
+<line x1="60" y1="190" x2="720" y2="190" stroke="#8590bd"/><line x1="60" y1="20" x2="60" y2="190" stroke="#8590bd"/>
+<path d="M60 40 C200 120 400 165 720 180" stroke="#4fc1c6" stroke-width="3" fill="none"/>
+<path d="M60 50 C200 120 300 140 380 140 C480 140 600 110 720 70" stroke="#e8452c" stroke-width="3" fill="none"/>
+<line x1="380" y1="30" x2="380" y2="190" stroke="#f7e463" stroke-dasharray="5 5"/>
+<text x="390" y="40" class="t-h" style="fill:#f7e463">early stopping here</text>
+<text x="560" y="168" class="t-s" style="fill:#4fc1c6">training loss</text><text x="600" y="82" class="t-s" style="fill:#e8452c">validation loss</text>
+<text x="300" y="214" class="t-s">model complexity, or number of boosting rounds →</text>
+<text x="70" y="36" class="t-s">error</text>
+</svg>
+<figcaption><b>The classic picture.</b> Our gradient-boosting models train for up to 3,000 rounds but stop when validation loss has not improved for 150 rounds, keeping the best round. That is <code>early_stopping_rounds=150</code> in the code.</figcaption>
+</figure>
+<p>The cure is simple to state: <em>never judge a model on data it learned from</em>. We split the data into three parts with three jobs.</p>
+<div class="grid">
+<div class="card"><h4 style="color:#4fc1c6">Train (fit)</h4><p>The model learns its parameters here.</p></div>
+<div class="card"><h4 style="color:#f7e463">Validation</h4><p>Used to decide things: when to stop, which model wins, how to calibrate. The model is tuned against it, so it becomes slightly optimistic.</p></div>
+<div class="card"><h4 style="color:#e8452c">Test</h4><p>Locked away and used once, at the end, to report the honest number. Every metric in our README is a test metric.</p></div>
+</div>
+
+<h2>Designing the dataset: cohorts</h2>
+<p>Tutorials hand you a ready-made table. In real work, building the table <em>is</em> the hard part. A <dfn tabindex="0" data-tip="The set of rows a model is trained and evaluated on, defined by who is included, as of which date, and how the label is measured.">cohort</dfn> answers three questions: who is in it, as of what date, and how is the outcome measured? Our models use three cohorts, built by <code>models/cohort.py</code>.</p>
+<table class="stack">
+<thead><tr><th>Cohort</th><th>One row is</th><th>Label</th><th>Test design</th></tr></thead>
+<tbody>
+<tr><td><b>snapshot</b></td><td>a member on the 1st of a month, July 2025 to July 2026</td><td>any admission or ER visit in the next 90 days</td><td>train on snapshots up to 2026-04-01, test on 2026-07-01</td></tr>
+<tr><td><b>readmission</b></td><td>one hospital discharge (episode)</td><td>unplanned readmission 1 to 30 days later</td><td>test on discharges from 2026-03-01</td></tr>
+<tr><td><b>cost</b></td><td>a member on 2025-07, 08 or 09-01</td><td>total paid in the next 365 days</td><td>member-grouped 20% holdout</td></tr>
+</tbody></table>
+
+<h3>Why many snapshots per member?</h3>
+<p>The original feature table has one row per member as of one date: 5,000 rows, of which only about 240 were admitted in the next 90 days. That is thin. By rebuilding features on the first of every month, each member contributes up to ten training rows with different histories and outcomes. The 90-day admission model trains on 39,267 rows instead of a few thousand. The same member at different dates is a different "example" of how history relates to the near future.</p>
+
+<div class="widget" data-w="timeline"></div>
+
+<h2>Leakage: the bug that makes models look amazing</h2>
+<p><dfn tabindex="0" data-tip="When information that would not be available at prediction time sneaks into training, making evaluation look better than real-world performance will be.">Leakage</dfn> means the model gets information it would not have at prediction time. It is the most common reason a model that scored brilliantly in a notebook fails in production. The forms you must guard against:</p>
+<ol class="steps">
+<li><b>Future in the features.</b> Using any data dated on or after the index date. Guarded by <code>service_from &lt; idx</code> everywhere, and the open-stay cap from Chapter 5.</li>
+<li><b>Overlapping label windows.</b> If a training snapshot's 90-day outcome window runs past the test date, training labels contain test-period events. So the last training snapshot is 2026-04-01: its window closes 2026-06-30, the day before the test date. The comment in <code>models/config.py</code> says exactly that.</li>
+<li><b>Same person on both sides.</b> If member M42 appears in training and test, the model can recognise them rather than generalise. Splits are therefore grouped by member.</li>
+<li><b>Tuning on the test set.</b> Choosing anything by looking at test results. The threat module's README admits one such case honestly (Chapter 14).</li>
+</ol>
+
+<h2>Out-of-time testing</h2>
+<p>A random split asks "does the model work on other people from the same period?" The real question is "does a model trained on the past work on the future?" So our classification targets use an <dfn tabindex="0" data-tip="Evaluating on data from a later time period than all training data, mimicking how the model will be used.">out-of-time</dfn> test: train on the past, test on the most recent period. It is a harder, more honest test, because the world drifts.</p>
+<p>The cost model is the exception: it needs 12 months of features before and 12 months of outcomes after the index date, and only index dates in July to September 2025 satisfy both inside our 27 months of data. With no later period to test on, it uses a member-grouped random 20% holdout instead, and the config file labels that as an ASSUMPTION.</p>
+
+<h2>Splitting by group, splitting by hash</h2>
+<p>Inside the training rows, the models carve out a validation fold for early stopping and calibration. Rows are grouped by member so one person never lands in both:</p>
+@@code python models/train.py
+def fit_valid_split(df):
+    gss = GroupShuffleSplit(n_splits=1, test_size=C.VALID_FRACTION, random_state=C.RANDOM_STATE)
+    fit_idx, val_idx = next(gss.split(df, groups=df.member_id))
+    return df.iloc[fit_idx].reset_index(drop=True), df.iloc[val_idx].reset_index(drop=True)
+@@end
+@@walk fit_valid_split
+>>> gss = GroupShuffleSplit(n_splits=1, test_size=C.VALID_FRACTION, random_state=C.RANDOM_STATE)
+:: <p>A scikit-learn splitter that shuffles <em>groups</em> rather than rows. <code>test_size=0.2</code> puts 20% of members in validation; <code>random_state=42</code> makes it repeatable.</p>
+>>> fit_idx, val_idx = next(gss.split(df, groups=df.member_id))
+:: <p><code>split</code> is a <dfn tabindex="0" data-tip="A function that produces values one at a time with yield; next() asks it for the next value.">generator</dfn> that can produce several splits; <code>next</code> takes the first. It returns two arrays of row positions.</p>
+>>> df.iloc[fit_idx].reset_index(drop=True)
+:: <p><code>iloc</code> selects rows by position. <code>reset_index(drop=True)</code> renumbers the rows 0, 1, 2, ... so later code is not confused by gaps.</p>
+@@end
+<p>The MLOps layer needed something extra: every part of the platform (models, Databricks, dashboard) should agree on which member is in which split <em>without sharing a file</em>. The answer is to derive the split from the member id itself with a hash function, which always gives the same output for the same input:</p>
+<div class="widget" data-w="hashsplit"></div>
+@@pro
+<h4>Why these choices</h4>
+<ul>
+<li><b>Hash splits are stable under data growth.</b> Adding new members never moves existing members between splits, unlike a random split re-run on a bigger table. That is what lets <code>registry.promote</code> re-score old and new models on "the same current holdout".</li>
+<li><b>Rows are correlated within a member</b> (ten snapshots of one person). Row-level bootstrap or random splits would understate variance and leak identity; grouping by member fixes both.</li>
+<li><b>Prevalence shifts between train and test</b> in out-of-time designs. That is a feature of the test, not a bug: calibration on a recent validation fold, plus monitoring (Chapter 10), handle it.</li>
+<li><b>Small positives, wide intervals.</b> The v1 readmission test set has 528 discharges but only 28 readmissions; its AUROC confidence interval spans 0.69 to 0.84. Report intervals, not just points.</li>
+</ul>
+@@end
+
+<h2>Class imbalance and base rates</h2>
+<p>Only about 5% of snapshot rows have an admission in the next 90 days. A model that always says "no" is 95% accurate and completely useless. That is why we never report accuracy and instead use metrics that respect rare events (AUPRC, precision at the top 5%, lift), covered in Chapter 8. The base rate, or <dfn tabindex="0" data-tip="The share of positive cases in the data, for example 0.048 for 90-day admission in the test snapshot.">prevalence</dfn>, is also the benchmark every precision number should be compared with.</p>
+
+@@res Watch and read
+@@v Gv9_4yMHFhI | A Gentle Introduction to Machine Learning | StatQuest. The ideas of training, testing and bias in a few friendly minutes.
+@@v hoNpvry0370 | Cross Validation | StatQuest. Why we hold data back and how to rotate the held-out part.
+@@d https://developers.google.com/machine-learning/crash-course | Google Machine Learning Crash Course | Free, well illustrated, covers loss, overfitting and splits.
+@@d https://scikit-learn.org/stable/common_pitfalls.html | scikit-learn: common pitfalls | The official page on data leakage and inconsistent preprocessing.
+@@end
+</div>

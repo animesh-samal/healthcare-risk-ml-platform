@@ -1,0 +1,103 @@
+<!--{"id": "together", "num": 17, "part": "Part VI · Shipping", "title": "Putting it all together", "toc": "Putting it together", "blurb": "Step back and see the whole machine: how one synthetic dataset flows through features, models, MLOps, a dashboard and a security layer. Then run it yourself, see which jobs each part maps to, and what is still unbuilt.", "chips": ["The whole pipeline", "Run it end to end", "Career map", "What is not built yet"]}-->
+<div class="wrap">
+<p class="lede">You have now met every technology in this repository, one at a time. Real systems are judged by how the parts fit. This last chapter assembles the machine, shows how to run it on your own computer, and is honest about where it stops.</p>
+
+<h2>The whole machine on one page</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 400" role="img" aria-label="Synthetic data feeds features, which feed models and MLOps, which feed the dashboard; Databricks is a scaled port; the threat module reads caseloads from scores">
+<rect x="20" y="30" width="160" height="70" rx="12" fill="#5b6cf0"/><text x="34" y="58" class="t-h">synthetic data</text><text x="34" y="80" class="t-s">generate_raw.py · Ch 4</text>
+<path class="ar" d="M182 65H226"/>
+<rect x="230" y="30" width="160" height="70" rx="12" fill="#5b6cf0"/><text x="244" y="58" class="t-h">features</text><text x="244" y="80" class="t-s">101 columns · Ch 5</text>
+<path class="ar" d="M392 65H436"/>
+<rect x="440" y="30" width="140" height="70" rx="12" fill="#4fc1c6"/><text x="454" y="58" class="t-h dark">models</text><text x="454" y="80" class="t-s dark">Ch 6–9</text>
+<path class="ar" d="M582 65H616"/>
+<rect x="620" y="30" width="120" height="70" rx="12" fill="#4fc1c6"/><text x="634" y="58" class="t-h dark">scores +</text><text x="634" y="80" class="t-s dark">drivers</text>
+<rect x="440" y="140" width="140" height="70" rx="12" fill="#f7e463"/><text x="454" y="168" class="t-h dark">MLOps</text><text x="454" y="190" class="t-s dark">MLflow · Ch 10</text>
+<path class="ar" d="M510 102V136"/><path class="ar" d="M582 175H680V104"/>
+<rect x="620" y="250" width="120" height="70" rx="12" fill="#e8452c"/><text x="634" y="278" class="t-h">dashboard</text><text x="634" y="300" class="t-s">Ch 13</text>
+<path class="ar" d="M690 104V246" stroke-dasharray="0"/>
+<rect x="230" y="140" width="160" height="70" rx="12" class="bx"/><text x="244" y="168" class="t-h">Databricks port</text><text x="244" y="190" class="t-s">Spark · Delta · Ch 11–12</text>
+<path class="ar" d="M310 102V136"/>
+<rect x="20" y="250" width="270" height="70" rx="12" fill="#f39a3c"/><text x="34" y="278" class="t-h dark">threat detection</text><text x="34" y="300" class="t-s dark">stream + email · Ch 14–15</text>
+<path class="ar" d="M618 285H294"/><text x="330" y="276" class="t-s">caseloads from risk tiers</text>
+<rect x="230" y="350" width="510" height="40" rx="12" class="bx"/><text x="246" y="375" class="t-s">all of it versioned in Git, deployed by a push to GitHub · Ch 16</text>
+</svg>
+<figcaption><b>Files are the contracts.</b> Each stage writes files with an agreed shape (parquet tables, <code>scores.parquet</code>, <code>drivers.parquet</code>, registered models), and the next stage reads only those. That is why separate pieces could be built in parallel and still fit.</figcaption>
+</figure>
+
+<h2>Run it yourself</h2>
+<p>You need Python 3.11 or newer (tested on 3.13) and Git. Each block is independent: the dashboard works straight away from the data and model outputs already in the repository.</p>
+@@code bash
+git clone https://github.com/animesh-samal/healthcare-risk-ml-platform.git
+cd healthcare-risk-ml-platform
+python3 -m venv .venv && source .venv/bin/activate
+
+# 1. The dashboard (Chapter 13)
+pip install -r requirements.txt
+streamlit run ui/app.py
+
+# 2. Regenerate the synthetic data and features (Chapters 4 and 5)
+pip install pandas numpy pyarrow
+python generate_raw.py --members 5000 --seed 42 && python build_features.py
+
+# 3. Train the risk models (Chapters 6 to 9)
+pip install pandas numpy pyarrow scikit-learn lightgbm xgboost torch mlflow shap
+python models/cohort.py && python models/train.py
+
+# 4. The MLOps loop and the threat module (Chapters 10, 14, 15)
+pip install -r mlops/requirements.txt && bash mlops/run_all.sh
+pip install -r threats/requirements.txt && bash threats/run_all.sh
+
+# 5. Browse every experiment and registered model
+mlflow ui --backend-store-uri sqlite:///mlops/store/mlflow.db
+@@end
+@@walk What those first lines do
+>>> git clone https://github.com/...
+:: <p>Download the whole repository, with its full history, into a new folder (Chapter 16).</p>
+>>> python3 -m venv .venv && source .venv/bin/activate
+:: <p>Create a private <b>virtual environment</b> in the folder <code>.venv</code> and switch to it, so packages you install do not clash with other projects (Chapter 2). <code>&amp;&amp;</code> means "then, if that worked". On Windows the second part is <code>.venv\Scripts\activate</code>.</p>
+>>> pip install -r requirements.txt
+:: <p>Install every package listed in that file. <code>-r</code> means "read the list from a file".</p>
+>>> python generate_raw.py --members 5000 --seed 42
+:: <p>Run a script with <b>command-line arguments</b>. The script reads them with Python's <code>argparse</code>. The seed makes the random data identical every time.</p>
+>>> bash mlops/run_all.sh
+:: <p>A <b>shell script</b>: a file of terminal commands run in order. Read it before running it; it is the best summary of each module's steps.</p>
+@@end
+@@co tip Expect these timings
+<p>The threat module's full run takes about 4 minutes on 4 CPUs. Training the FT-Transformer on the 39,000-row admission cohort takes about 13 minutes on 4 CPUs; everything else in model training is quicker. The Databricks bundle (Chapter 12) needs a workspace and is deployed separately with the Databricks CLI.</p>
+@@end
+
+<h2>Which job does each part teach?</h2>
+<p>If you are planning a career, this repository is a small map of three common roles. Most real teams blur the lines.</p>
+<div class="grid">
+<div class="card"><h4>Data engineer</h4><p>Moves and shapes data reliably at scale. Here: synthetic generation, pandas and parquet, the feature table, Spark, Delta Lake, the medallion layers, Databricks jobs, Kafka.</p><p><a href="#pandas">Ch 3</a> · <a href="#features">Ch 5</a> · <a href="#spark">Ch 11</a> · <a href="#databricks">Ch 12</a> · <a href="#streaming">Ch 14</a></p></div>
+<div class="card"><h4>ML engineer / data scientist</h4><p>Frames problems, builds and evaluates models, explains them. Here: cohorts and leakage, boosting, calibration, fairness, SHAP, the email classifier.</p><p><a href="#ml-basics">Ch 6</a> · <a href="#models">Ch 7</a> · <a href="#evaluate">Ch 8</a> · <a href="#shap">Ch 9</a> · <a href="#email">Ch 15</a></p></div>
+<div class="card"><h4>MLOps / platform engineer</h4><p>Keeps models running safely in production. Here: MLflow tracking and registry, promotion gates, drift monitoring, retraining rules, deployment from Git.</p><p><a href="#mlops">Ch 10</a> · <a href="#streamlit">Ch 13</a> · <a href="#git">Ch 16</a></p></div>
+</div>
+
+<h2>What this project is, and is not</h2>
+<p>Good engineers are precise about claims. Here is the honest summary, in one place.</p>
+<table class="stack">
+<thead><tr><th>Area</th><th>What is real</th><th>What is not</th></tr></thead>
+<tbody>
+<tr><td>Data</td><td>Realistic structure: claims, diagnoses, labs, vitals, enrollment for 5,000 members</td><td>All synthetic. No real patient appears anywhere.</td></tr>
+<tr><td>Models</td><td>Proper time-based cohorts, baselines, calibration, fairness checks; e.g. admission AUROC 0.756</td><td>One hidden frailty drives the generator, so fancy models barely beat simple ones. Real data would behave differently.</td></tr>
+<tr><td>MLOps</td><td>MLflow registry, aliases, a promotion gate, drift monitoring and retraining rules, run locally</td><td>No production scheduler or serving endpoint</td></tr>
+<tr><td>Databricks</td><td>A complete bundle: notebooks, jobs, Delta tables, Unity Catalog names</td><td>Feature logic checked against pandas with local Spark; the notebooks and bundle are untested end to end on a workspace</td></tr>
+<tr><td>Dashboard</td><td>Live on Streamlit Community Cloud</td><td>No login, because the data is synthetic</td></tr>
+<tr><td>Streaming</td><td>Real-time detector, measured at 5,000 events/s on an in-process bus</td><td>Kafka code path is written but untested; simulated traffic</td></tr>
+<tr><td>Email</td><td>A working classifier with honest held-out evaluation</td><td>Synthetic emails; 0.37 false-positive rate on unseen legitimate mail types</td></tr>
+</tbody></table>
+
+<h2>Not built yet</h2>
+<p>The original design brief (<code>docs/DESIGN_BRIEF.md</code>) plans four more pieces. None exist in the repository yet. Each would make a fine next project, and each introduces new technology:</p>
+<div class="grid">
+<div class="card"><h4>Member segmentation</h4><p>Group members into care personas with <b>clustering</b> (k-means, HDBSCAN): unsupervised learning, no labels.</p></div>
+<div class="card"><h4>Knowledge graph</h4><p>Members, providers, diagnoses and claims as connected nodes in a <b>graph database</b> such as Neo4j, to find referral patterns and fraud rings.</p></div>
+<div class="card"><h4>Care-manager copilot</h4><p>A <b>large language model</b> with retrieval-augmented generation (RAG): it looks up a member's history and guidelines before drafting an outreach note.</p></div>
+<div class="card"><h4>Identity-access graph</h4><p>Who can access which records, as a graph, to spot risky permissions. A natural partner to the insider-snooping detector.</p></div>
+</div>
+
+<h2>Where to go next</h2>
+<p>Pick one chapter that excited you and go one level deeper: run the code, change a parameter, break something on purpose, and read the error. Pair that with the videos and documentation at the end of each chapter. Understanding comes from that loop of reading, running and breaking much more than from reading alone. The glossary that follows is there for whenever a word slips your mind.</p>
+</div>

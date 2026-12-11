@@ -1,0 +1,106 @@
+<!--{"id": "glossary", "part": "Appendix", "kicker": "Reference", "title": "Glossary and Python cheat sheet", "toc": "Glossary & cheat sheet", "blurb": "Every term in this book in one or two plain sentences, with the chapter where it is explained, plus a one-page reminder of the Python you met along the way.", "chips": ["A to Z glossary", "Python cheat sheet"]}-->
+<div class="wrap">
+
+<h2>Glossary</h2>
+<dl class="gloss">
+<dt>Accuracy, precision, recall</dt><dd>Accuracy: share of all predictions that are right. Precision: of those flagged, how many were truly positive. Recall: of all true positives, how many were flagged. <a href="#evaluate">Ch 8</a></dd>
+<dt>ACID</dt><dd>Atomic, consistent, isolated, durable: the guarantees that a write fully happens or not at all. Delta Lake adds them to files in a data lake. <a href="#databricks">Ch 12</a></dd>
+<dt>Alias (MLflow)</dt><dd>A movable name such as <code>champion</code> pointing at one model version, so code loads "the champion" without knowing its number. <a href="#mlops">Ch 10</a></dd>
+<dt>AUROC</dt><dd>Area under the ROC curve: the chance a random positive is ranked above a random negative. 0.5 is coin-flipping, 1.0 is perfect. <a href="#evaluate">Ch 8</a></dd>
+<dt>AUPRC</dt><dd>Area under the precision-recall curve. More informative than AUROC when positives are rare; compare it with the prevalence. <a href="#evaluate">Ch 8</a></dd>
+<dt>Baseline</dt><dd>A simple reference model (LACE, logistic regression) that a complex model must beat to earn its complexity. <a href="#models">Ch 7</a></dd>
+<dt>BEC</dt><dd>Business email compromise: impersonating a trusted partner by email to redirect payments. <a href="#email">Ch 15</a></dd>
+<dt>Branch, commit, merge</dt><dd>A commit is a saved snapshot; a branch is a movable label on a line of commits; a merge joins two lines. <a href="#git">Ch 16</a></dd>
+<dt>Broker, topic, partition, offset</dt><dd>Kafka's server; a named stream; one ordered slice of a topic; an event's position in its slice. <a href="#streaming">Ch 14</a></dd>
+<dt>Calibration</dt><dd>Whether a predicted 20% really happens about 20% of the time. Measured by ECE and reliability plots. <a href="#evaluate">Ch 8</a></dd>
+<dt>Cohort</dt><dd>The exact set of people and dates a model is trained and tested on, with an index date and an outcome window. <a href="#ml-basics">Ch 6</a></dd>
+<dt>Consumer group</dt><dd>Kafka consumers that share the partitions of a topic between them, so work is split. <a href="#streaming">Ch 14</a></dd>
+<dt>DataFrame</dt><dd>A table in memory with named, typed columns: pandas locally, Spark when distributed. <a href="#pandas">Ch 3</a>, <a href="#spark">Ch 11</a></dd>
+<dt>Data leakage</dt><dd>Training on information that would not exist at prediction time. Makes models look great in testing and fail in reality. <a href="#ml-basics">Ch 6</a></dd>
+<dt>Delta Lake</dt><dd>An open table format: parquet files plus a transaction log, giving ACID writes, time travel and MERGE. <a href="#databricks">Ch 12</a></dd>
+<dt>Drift (PSI)</dt><dd>When live data stops looking like training data. The population stability index measures how far a distribution has moved. <a href="#mlops">Ch 10</a></dd>
+<dt>Edit distance</dt><dd>The fewest single-character edits to turn one string into another (Levenshtein). Used to catch lookalike domains. <a href="#email">Ch 15</a></dd>
+<dt>EWMA</dt><dd>Exponentially weighted moving average: a running average where recent values count more. Our rate monitor's baseline. <a href="#streaming">Ch 14</a></dd>
+<dt>Feature</dt><dd>One input column for a model, such as "ED visits in the last 90 days". Our table has 101. <a href="#features">Ch 5</a></dd>
+<dt>Gradient boosting</dt><dd>Building many small trees in sequence, each correcting the errors of those before it. XGBoost and LightGBM. <a href="#models">Ch 7</a></dd>
+<dt>Index date</dt><dd>The "as of" date of a prediction: only data before it may be used, and the outcome is measured after it. <a href="#ml-basics">Ch 6</a></dd>
+<dt>Isolation Forest</dt><dd>An anomaly detector that scores points by how few random splits isolate them. <a href="#streaming">Ch 14</a></dd>
+<dt>Lazy evaluation</dt><dd>Spark records transformations as a plan and only runs it when an action (count, write) asks for results. <a href="#spark">Ch 11</a></dd>
+<dt>Logistic regression</dt><dd>A linear model squeezed through the sigmoid curve to give a probability. <a href="#models">Ch 7</a></dd>
+<dt>Medallion architecture</dt><dd>Bronze (raw), silver (clean), gold (business-ready) layers of tables. <a href="#databricks">Ch 12</a></dd>
+<dt>Micro-batch</dt><dd>Processing a stream in tiny groups (ours: up to 500 events or 20 ms) for efficiency with low delay. <a href="#streaming">Ch 14</a></dd>
+<dt>MLflow run, experiment, registry</dt><dd>A run records one training (parameters, metrics, files); an experiment groups runs; the registry versions models. <a href="#mlops">Ch 10</a></dd>
+<dt>Out-of-time test</dt><dd>Testing on a later period than training, the honest way to mimic deployment. <a href="#ml-basics">Ch 6</a></dd>
+<dt>Overfitting</dt><dd>Memorising training data instead of learning patterns that generalise. Caught with validation data. <a href="#ml-basics">Ch 6</a></dd>
+<dt>Parquet</dt><dd>A compressed, columnar file format: smaller and faster than CSV, and it keeps column types. <a href="#pandas">Ch 3</a></dd>
+<dt>Partition (Spark)</dt><dd>A slice of a distributed DataFrame processed by one task on one core. <a href="#spark">Ch 11</a></dd>
+<dt>Pull request</dt><dd>A request to merge a branch, with a reviewable diff and discussion. <a href="#git">Ch 16</a></dd>
+<dt>Rerun model</dt><dd>Streamlit runs the whole script again on every widget interaction. <a href="#streamlit">Ch 13</a></dd>
+<dt>SHAP value</dt><dd>How much one feature pushed one member's prediction up or down from the average, based on Shapley values from game theory. <a href="#shap">Ch 9</a></dd>
+<dt>Shuffle</dt><dd>Moving data between Spark executors so matching keys meet, needed for joins and group-bys; often the slow part. <a href="#spark">Ch 11</a></dd>
+<dt>Sliding window</dt><dd>"What happened in the last N minutes, as of this event": the memory of a stream processor. <a href="#streaming">Ch 14</a></dd>
+<dt>SPF, DKIM, DMARC</dt><dd>Email authentication: allowed senders, a cryptographic signature, and an alignment policy. <a href="#email">Ch 15</a></dd>
+<dt>Synthetic data</dt><dd>Data produced by a program to resemble real data without describing real people. Everything here is synthetic. <a href="#synthetic">Ch 4</a></dd>
+<dt>TF-IDF</dt><dd>Turns text into numbers, weighting words that are frequent in one document but rare overall. <a href="#email">Ch 15</a></dd>
+<dt>Threshold</dt><dd>The score above which we act. Choosing it trades precision against recall and is a business decision. <a href="#evaluate">Ch 8</a></dd>
+<dt>Unity Catalog</dt><dd>Databricks' governance layer: three-part names (catalog.schema.table), permissions and lineage. <a href="#databricks">Ch 12</a></dd>
+<dt>Virtual environment</dt><dd>A private folder of Python packages for one project, so projects do not clash. <a href="#python">Ch 2</a></dd>
+</dl>
+
+<h2>Python cheat sheet</h2>
+<p>The Python constructs used across this repository, each with a one-line reminder. <a href="#python">Chapter 2</a> explains them properly.</p>
+@@code python the basics
+x = 5                       # assign a name to a value
+name = f"member {x}"        # f-string: put values inside text
+items = [1, 2, 3]           # list: ordered, changeable
+point = (3, 4)              # tuple: ordered, fixed
+ages = {"M001": 54}         # dict: key -> value lookup
+seen = {"a", "b"}           # set: unique items, fast membership test
+items[0], items[-1]         # first and last item
+items[1:3]                  # slice: items 1 and 2
+@@end
+@@code python control flow and functions
+for i, v in enumerate(items, 1):    # loop with a counter starting at 1
+    if v > 1 and i != 3:
+        continue                    # skip to the next item
+squares = [v * v for v in items if v > 1]   # list comprehension
+
+def score(df, threshold: float = 0.5) -> float:   # type hints and a default
+    """Docstring: what the function does."""
+    return float((df.p >= threshold).mean())
+
+with open("notes.txt") as f:        # context manager: closes the file for you
+    text = f.read()
+@@end
+@@code python classes and modules
+from collections import Counter, deque
+import pandas as pd
+
+class Window:
+    def __init__(self, span):       # runs when you create Window(300_000)
+        self.span = span            # self = this particular object
+    def count(self):
+        return len(self.q)
+
+@st.cache_data                      # decorator: wraps a function with extra behaviour
+def load(): ...
+
+if __name__ == "__main__":          # only when run as a script, not when imported
+    main()
+@@end
+@@code python pandas in one breath
+df = pd.read_parquet("data/features/member_features.parquet")
+df[df.age >= 65]                              # filter rows with a boolean mask
+df.assign(old=df.age >= 65)                   # add a column, return a new frame
+df.groupby("plan")["cost"].mean()             # split, apply, combine
+df.merge(other, on="member_id", how="left")   # join two tables
+df.sort_values("score", ascending=False).head(10)
+@@end
+@@code bash terminal commands you met
+python3 -m venv .venv && source .venv/bin/activate   # create and enter a virtual environment
+pip install -r requirements.txt                      # install dependencies
+python -m threats.stream.detector --rate 5000        # run a module with arguments
+streamlit run ui/app.py                              # start the dashboard
+git status / git add / git commit -m "..." / git push
+@@end
+</div>
