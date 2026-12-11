@@ -1,0 +1,165 @@
+<!--{"id": "email", "num": 15, "part": "Part V · Products and security", "title": "Email threats: teaching a model to read", "toc": "Email threat classifier", "blurb": "Most breaches start with an email. Learn how phishing and payment fraud work against a health plan, how email authentication (SPF, DKIM, DMARC) works, how text becomes numbers with TF-IDF, and why our classifier's most honest number is its worst one.", "chips": ["Phishing and BEC", "SPF · DKIM · DMARC", "Lookalike domains", "TF-IDF", "Honest evaluation"]}-->
+<div class="wrap">
+<p class="lede">The streaming detector of Chapter 14 watches what happens after an attacker has a password. Very often the password was stolen by an email: a fake "your portal account will be suspended" message, or a polite note from a "provider" asking the plan to send its payments to a new bank account. This chapter builds a model that reads emails and flags the dangerous ones.</p>
+
+<h2>The threats, in a health plan's inbox</h2>
+<p>A health plan pays thousands of providers by electronic funds transfer (EFT). That makes it a target for a very simple, very lucrative trick: convince someone in accounts payable that a clinic has changed banks. No virus, no link, just words. Our synthetic corpus, from a fictional "Lakeshore Health Plan" using <code>.example</code> domains, contains 20,450 emails in five classes:</p>
+<div class="grid">
+<div class="card"><h4>Benign</h4><p>Claim updates, prior-auth decisions, newsletters, clearinghouse reports, IT notices, invoices, colleagues. About 14,300 emails.</p></div>
+<div class="card"><h4>Credential phishing</h4><p>Fake portal logins, "mailbox full", "secure message" and benefits lures that lead to a password-stealing page.</p></div>
+<div class="card"><h4>BEC payment fraud</h4><p>Business email compromise: a provider or vendor impersonator asks to change EFT or remittance details.</p></div>
+<div class="card"><h4>Malware</h4><p>HTML-smuggling, ISO and macro attachments posing as remittances, faxes and invoices.</p></div>
+<div class="card"><h4>Callback phishing</h4><p>"Your subscription renews today, call this number to cancel." A phone number and no link at all.</p></div>
+</div>
+<p>Each email belongs to a template <b>family</b> (27 in training), and three <b>novel</b> families are kept entirely for testing: QR-code phishing ("quishing"), OAuth device-code phishing, and polished vendor email compromise. The research behind these choices, with sources from HHS-OIG and the FBI, lives in <code>threats/email_threats/RESEARCH.md</code>.</p>
+
+<h2>How email proves who sent it</h2>
+@@co history A bit of history
+<p>Email's core protocol, SMTP, dates from 1982, when the internet was a few hundred trusted universities and labs. It has no built-in check that the "From" address is true: anyone can write anything there, like the return address on a paper envelope. Three add-on standards were bolted on later: SPF (around 2003, standardised 2006), DKIM (2007) and DMARC (2012, from a group including PayPal, Google and Microsoft).</p>
+@@end
+<figure class="panel">
+<svg viewBox="0 0 760 250" role="img" aria-label="SPF checks the sending server, DKIM checks a signature, DMARC checks alignment and sets a policy">
+<rect x="20" y="20" width="230" height="150" rx="14" fill="#5b6cf0"/><text x="38" y="50" class="t-h">SPF</text><text x="38" y="76" class="t-s">"Which servers may send</text><text x="38" y="94" class="t-s">mail for my domain?"</text><text x="38" y="124" class="t-s">A list published in DNS.</text><text x="38" y="142" class="t-s">Like a staff ID badge list.</text>
+<rect x="265" y="20" width="230" height="150" rx="14" fill="#4fc1c6"/><text x="283" y="50" class="t-h dark">DKIM</text><text x="283" y="76" class="t-s dark">A cryptographic signature</text><text x="283" y="94" class="t-s dark">over the message.</text><text x="283" y="124" class="t-s dark">Like a wax seal: tampering</text><text x="283" y="142" class="t-s dark">breaks it.</text>
+<rect x="510" y="20" width="230" height="150" rx="14" fill="#f7e463"/><text x="528" y="50" class="t-h dark">DMARC</text><text x="528" y="76" class="t-s dark">Does the visible From match</text><text x="528" y="94" class="t-s dark">what SPF/DKIM checked?</text><text x="528" y="124" class="t-s dark">And what to do if not:</text><text x="528" y="142" class="t-s dark">none, quarantine, reject.</text>
+<text x="20" y="206" class="t-s">Our features: spf_fail, dkim_missing, dmarc_fail, plus reply_to_mismatch and return_path_mismatch</text>
+<text x="20" y="228" class="t-s">(the reply goes somewhere other than the sender: a classic BEC trick).</text>
+</svg>
+<figcaption><b>Three checks, one goal:</b> making the From line mean something. They stop crude spoofing, but not an attacker who owns a lookalike domain with perfect authentication, nor one inside a real vendor's mailbox.</figcaption>
+</figure>
+
+<h2>Lookalike domains</h2>
+<p>If <code>lakeshorehp.example</code> authenticates properly, an attacker simply registers <code>lakeshorhp.example</code> and authenticates that perfectly too. The defence is to measure how close a sender's domain is to the domains we trust, using <b>edit distance</b> (Levenshtein distance): the fewest single-letter insertions, deletions or substitutions that turn one word into another. Vladimir Levenshtein defined it in 1965. A distance of 0 is the real partner; 1 or 2 is suspicious; a large distance is just some other company.</p>
+<div class="widget" data-w="lev"></div>
+@@code python threats/email_threats/features.py
+def _lev(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+@@end
+@@walk Edit distance, one line at a time
+>>> prev = list(range(len(b) + 1))
+:: <p>The classic method fills a grid where cell (i, j) is the distance between the first i letters of <code>a</code> and the first j letters of <code>b</code>. We only keep one row at a time. The first row is 0, 1, 2, ...: turning nothing into j letters takes j insertions.</p>
+>>> for i, ca in enumerate(a, 1):
+:: <p><code>enumerate</code> gives a counter alongside each item; the <code>1</code> makes it start counting at 1. So <code>ca</code> is a letter of <code>a</code> and <code>i</code> its position.</p>
+>>> prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)
+:: <p>Three ways to arrive at this cell: delete a letter, insert a letter, or substitute. <code>(ca != cb)</code> is <code>True</code> or <code>False</code>, which Python treats as 1 or 0: substituting a letter for itself is free.</p>
+>>> return prev[-1]
+:: <p>The last cell of the last row is the answer. <code>[-1]</code> means "the final item".</p>
+@@end
+<p>The real function, <code>lookalike_distance</code>, also strips hyphens and checks whether a trusted name is <em>contained</em> in the domain, which catches tricks like <code>riverbend-ortho</code> or <code>lakeshorehp-portal</code>.</p>
+
+<h2>Turning an email into numbers</h2>
+<p>A model needs numbers. We build two kinds and glue them side by side.</p>
+<h3>27 hand-made signals</h3>
+<p><code>structured()</code> in <code>features.py</code> turns each idea from the research notes into a column:</p>
+<table class="stack">
+<thead><tr><th>Family</th><th>Examples</th></tr></thead>
+<tbody>
+<tr><td>Authentication</td><td><code>spf_fail</code>, <code>dkim_missing</code>, <code>dmarc_fail</code>, <code>reply_to_mismatch</code></td></tr>
+<tr><td>Sender reputation</td><td><code>lookalike_dist</code>, <code>log_domain_age</code>, <code>new_domain</code> (under 90 days), <code>first_time_sender</code>, <code>from_freemail</code></td></tr>
+<tr><td>Links</td><td><code>url_ip_literal</code>, <code>url_shortener</code>, <code>url_punycode</code>, <code>url_off_domain</code></td></tr>
+<tr><td>Attachments</td><td><code>attach_risk</code> (HTML, ISO and macro files score 3), <code>attach_image_only</code>, <code>short_body_with_attachment</code></td></tr>
+<tr><td>Intent words</td><td><code>n_urgency</code>, <code>n_payment</code>, <code>n_creds</code>, <code>phone_no_url</code> (callback shape), <code>device_code_lure</code></td></tr>
+</tbody></table>
+<p>The intent counts use <b>regular expressions</b>, a mini-language for text patterns. For example <code>r"\b(urgent|immediately|immediatly|asap|within 24 hours)\b"</code> matches any of those phrases as whole words (<code>\b</code> is a word boundary). Note the deliberate misspelling "immediatly": attackers misspell words to slip past keyword filters, so the patterns include common misspellings.</p>
+
+<h3>TF-IDF: the words themselves</h3>
+<p>Hand-made signals miss phrasing nobody thought to list. So we also let the model see the words, using <b>TF-IDF</b>, short for term frequency times inverse document frequency (Karen Spärck Jones introduced the IDF idea in 1972).</p>
+<ul>
+<li><b>Term frequency</b>: how often a word appears in this email. "Remittance" three times is a strong hint.</li>
+<li><b>Inverse document frequency</b>: how rare the word is across all emails. "The" appears everywhere, so it is worth almost nothing; "routing" appears in few emails, so it is worth a lot.</li>
+</ul>
+<p>Multiply the two and every email becomes a long row of numbers, one per word in the vocabulary, mostly zeros. A table that is mostly zeros is stored as a <b>sparse matrix</b>, which records only the non-zero cells.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 200" role="img" aria-label="Character n-grams of the word verify and the misspelling verfy share many pieces">
+<text x="20" y="30" class="t-h">why character n-grams? "verify" vs the attacker's "verfy"</text>
+<g><rect x="20" y="50" width="60" height="34" rx="8" fill="#4fc1c6"/><text x="34" y="72" class="t-m dark">ver</text><rect x="88" y="50" width="60" height="34" rx="8" fill="#5b6cf0"/><text x="102" y="72" class="t-m">eri</text><rect x="156" y="50" width="60" height="34" rx="8" fill="#5b6cf0"/><text x="170" y="72" class="t-m">rif</text><rect x="224" y="50" width="60" height="34" rx="8" fill="#5b6cf0"/><text x="238" y="72" class="t-m">ify</text><text x="300" y="72" class="t-s">verify</text></g>
+<g><rect x="20" y="100" width="60" height="34" rx="8" fill="#4fc1c6"/><text x="34" y="122" class="t-m dark">ver</text><rect x="88" y="100" width="60" height="34" rx="8" fill="#e8452c"/><text x="102" y="122" class="t-m">erf</text><rect x="156" y="100" width="60" height="34" rx="8" fill="#e8452c"/><text x="170" y="122" class="t-m">rfy</text><text x="300" y="122" class="t-s">verfy</text></g>
+<text x="20" y="170" class="t-s">A whole-word model sees two unrelated words. A character model sees a shared piece (teal), and longer</text>
+<text x="20" y="188" class="t-s">emails share many such pieces, so typo tricks lose much of their power.</text>
+</svg>
+</figure>
+@@code python threats/email_threats/model.py
+self.text = FeatureUnion([
+    ("word", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=40000, sublinear_tf=True)),
+    ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=60000, sublinear_tf=True))])
+self.scaler = StandardScaler()
+self.clf = LogisticRegression(C=C_reg, max_iter=3000, class_weight="balanced")
+@@end
+@@walk What each argument does
+>>> FeatureUnion([("word", ...), ("char", ...)])
+:: <p>A scikit-learn tool that runs several feature builders on the same input and places their outputs side by side. Each is given a name so you can inspect it later.</p>
+>>> ngram_range=(1, 2)
+:: <p>Use single words and pairs of neighbouring words ("bank account", "new account"). Pairs capture meaning a single word cannot.</p>
+>>> min_df=2, max_features=40000
+:: <p>Ignore words seen in fewer than 2 emails (likely noise), and keep at most the 40,000 most frequent terms, to bound memory.</p>
+>>> sublinear_tf=True
+:: <p>Use 1 + log(count) instead of the raw count, so a word repeated 20 times does not drown out everything else.</p>
+>>> analyzer="char_wb", ngram_range=(3, 5)
+:: <p>Pieces of 3 to 5 characters taken within word boundaries ("wb"). This is what makes "verfy" still look like "verify".</p>
+>>> StandardScaler()
+:: <p>Rescales the 27 hand-made signals to mean 0 and standard deviation 1, so a domain age in the thousands does not dominate a 0/1 flag.</p>
+>>> LogisticRegression(..., class_weight="balanced")
+:: <p>The model from Chapter 7, extended to five classes. <code>class_weight="balanced"</code> gives rare classes more weight in training, so 1,000 callback emails are not ignored next to 14,000 benign ones. <code>C</code> controls regularisation: smaller means simpler.</p>
+@@end
+@@pro
+<p>The structured block is scaled and multiplied by <code>struct_weight=3.0</code> before <code>scipy.sparse.hstack</code> joins it to the ~100,000 TF-IDF columns. Without that boost, 27 dense columns are easily outvoted by tens of thousands of sparse ones under L2 regularisation. A LightGBM model on the structured features alone was trained as a challenger for comparison. Why a linear model as champion? On sparse, high-dimensional text, regularised logistic regression is fast, hard to overfit, and its weights are directly explainable.</p>
+@@end
+
+<h2>Explaining a verdict</h2>
+<p>An analyst will not act on "the model says 0.93". <code>EmailModel.explain()</code> multiplies each feature's value by the model's weight for the predicted class and lists the largest contributions, the same spirit as the SHAP drivers in Chapter 9, but exact for a linear model:</p>
+@@code text example output of score_email.py (illustrative shape)
+class: bec_payment   p_malicious: 0.98
+  hdr:reply_to_mismatch   +1.84
+  hdr:lookalike_dist      +1.21
+  remittance account      +0.77
+  hdr:n_payment           +0.65
+@@end
+@@co honest About that example
+<p>The block above shows the <em>shape</em> of the explanation output, not a captured run. Run <code>python -m threats.email_threats.score_email --json '{...}'</code> to see real values for an email you write.</p>
+@@end
+
+<h2>Three evaluations, from flattering to honest</h2>
+<p>This is the most important lesson in the chapter. With templated data, a random train/test split puts near-identical emails on both sides, and the model looks perfect. So the project evaluates three ways. In every case the malicious threshold is fixed on a validation fold so that only 1% of benign mail is flagged, then applied unchanged.</p>
+<table class="stack">
+<thead><tr><th>Evaluation</th><th>Malicious recall</th><th>Benign false-positive rate</th><th>Macro F1</th></tr></thead>
+<tbody>
+<tr><td>Random split (templates seen in training)</td><td>1.00</td><td>0.015</td><td>0.985</td></tr>
+<tr><td>Whole template families held out (mean of 5 draws)</td><td>1.00</td><td><b>0.37</b> (sd 0.16)</td><td>0.78</td></tr>
+<tr><td>Novel attacks never trained on</td><td>1.00 each</td><td>0.010</td><td></td></tr>
+</tbody></table>
+<p>Read the middle row carefully. When a <em>kind</em> of legitimate email the model never saw arrives, for example the plan's own "your EFT details were updated" confirmations, the model flags 25% to 56% of them as malicious. That makes sense: such an email talks about bank accounts and changes, exactly like fraud. Attack recall stays at 1.00, but a 37% false-alarm rate on new legitimate mail would bury a real security team.</p>
+@@co honest What this means
+<ul>
+<li>The perfect-looking random split is <b>not a claim</b>; it measures memorising templates.</li>
+<li>The novel-attack recall of 1.00 is optimistic: the synthetic quishing, device-code and polished-VEC emails still carry tells (an image-only attachment, a freemail sender, payment words). Real polished VEC from a genuinely compromised vendor would pass every authentication check and contain none of them.</li>
+<li>The real defences for that case are not a classifier: baselines of who normally writes to whom, and a <b>process</b> rule that any request to change bank details is verified by phoning the number already on file. RESEARCH.md lists these as next steps.</li>
+</ul>
+@@end
+@@new
+<p><b>Macro F1</b>, if you have not met it: F1 is a single score combining precision and recall (Chapter 8). "Macro" means compute F1 for each of the five classes separately and average them, so small classes count as much as the big benign class.</p>
+@@end
+
+<h2>Running it</h2>
+@@code bash
+python -m threats.email_threats.generate_emails         # build the synthetic corpus
+python -m threats.email_threats.train_email             # train, evaluate 3 ways, register in MLflow
+python -m threats.email_threats.score_email --file some_emails.parquet --out scored.csv
+@@end
+<p>The model is registered in MLflow as <code>threat_email_classifier</code>, with the champion alias from Chapter 10.</p>
+
+@@res Watch and read
+@@v r-Qz52BUL6E | Intro to SPF, DKIM and DMARC | A clear walk-through of email authentication records.
+@@v zLMEnNbdh4Q | TF-IDF explained | Term frequency and inverse document frequency with worked examples.
+@@d https://scikit-learn.org/stable/modules/feature_extraction.html#text-feature-extraction | scikit-learn: text feature extraction | Bag of words, n-grams and TF-IDF in the library we use.
+@@d https://www.cisa.gov/secure-our-world/recognize-and-report-phishing | CISA: recognise and report phishing | Plain-language guidance from the US cybersecurity agency.
+@@d https://www.ic3.gov/PSA/2024/PSA240911 | FBI IC3: business email compromise | How BEC works and how big the losses are.
+@@end
+</div>

@@ -1,0 +1,74 @@
+<!--{"id": "shap", "num": 9, "part": "Part II · Machine learning", "title": "Opening the black box with SHAP", "toc": "Explaining predictions", "blurb": "A nurse will not call a member because a computer said 0.31. They will call because the computer said why. Learn Shapley values, the game-theory idea behind SHAP, how TreeSHAP computes them exactly for our models, and how the platform turns them into the top drivers on the dashboard.", "chips": ["Shapley values", "TreeSHAP", "Local vs global importance", "drivers.parquet"]}-->
+<div class="wrap">
+<p class="lede">Imagine three friends share a taxi and the fare is 30. Who should pay what, when their stops are at different distances? Economist Lloyd Shapley solved a general version of that puzzle in 1953, and it won him a share of the 2012 Nobel prize in economics. Seventy years later the same maths explains why a machine-learning model gave a particular member a particular risk score.</p>
+
+<h2>The idea: sharing credit fairly</h2>
+<p>A Shapley value answers: "how much did each player contribute to the team's result?" It tries every possible order in which players could join the team and averages each player's marginal contribution, the difference their joining made. That averaging is what makes it fair: no player gets credit just for arriving first.</p>
+<p>In 2017 Scott Lundberg and Su-In Lee at the University of Washington published <b>SHAP</b> (SHapley Additive exPlanations): treat each <em>feature</em> as a player and the <em>prediction</em> as the payout. The SHAP value of a feature for one member is how much that feature moved this member's prediction away from the average prediction.</p>
+@@co analogy Think of it like this
+<p>The model starts every member at the average risk, like a weather forecast's normal for the season. Then each feature argues its case: "two admissions this year, push up by 0.35", "discharged home with support, pull down by 0.14". SHAP values are the size of each push. They always add up exactly to the final prediction.</p>
+@@end
+
+<h2>The one equation worth remembering</h2>
+@@code python
+prediction(member) = base_value + shap(feature_1) + shap(feature_2) + ... + shap(feature_103)
+@@end
+<p>This additivity is SHAP's superpower. For our binary models the values are in log-odds (the units before the sigmoid), so they add; the sum is then squashed to a probability. For the cost model they are in log-dollars.</p>
+<div class="widget" data-w="shap"></div>
+
+<h2>TreeSHAP: exact and fast for tree models</h2>
+<p>Computing Shapley values by brute force means trying every subset of 103 features: 2<sup>103</sup> combinations, about ten million trillion trillion. No computer will ever finish that. Lundberg's <b>TreeSHAP</b> algorithm exploits the structure of decision trees to compute exact values in time proportional to the size of the trees. It is built into both XGBoost and LightGBM, so our code asks the model itself:</p>
+@@code python models/train.py
+def shap_values(kind, model, X):
+    """TreeSHAP contributions (log-odds for binary, log-cost for Tweedie). Returns (n x features), base value."""
+    if kind == "lightgbm":
+        c = model.predict(X, num_iteration=model.best_iteration, pred_contrib=True)
+    else:
+        c = model.predict(xgb.DMatrix(X, enable_categorical=True), pred_contribs=True,
+                          iteration_range=(0, model.best_iteration + 1))
+    return c[:, :-1], c[:, -1]
+@@end
+@@walk shap_values
+>>> model.predict(X, ..., pred_contrib=True)
+:: <p>Instead of predictions, ask LightGBM for contributions. It returns a table with one row per member and one column per feature, plus one extra column at the end.</p>
+>>> xgb.DMatrix(X, enable_categorical=True), pred_contribs=True
+:: <p>The XGBoost version of the same request. <code>DMatrix</code> is XGBoost's data container. Note the spelling differs between libraries (<code>contrib</code> vs <code>contribs</code>): a classic source of bugs.</p>
+>>> return c[:, :-1], c[:, -1]
+:: <p>Split the table: all columns except the last are the SHAP values; the last column is the base value (the average prediction).</p>
+@@end
+
+<h2>From numbers to a care manager's screen</h2>
+<p>For every scored member and target, <code>top_drivers</code> keeps the ten features with the largest absolute SHAP value and writes them in a long table, <code>models/output/drivers.parquet</code>: member, target, rank, feature, the member's value, SHAP value, and a plain-language direction.</p>
+@@code python models/train.py
+order = np.argsort(-absv, axis=1)[:, :k]
+...
+"direction": np.where(sv[rows, cols] > 0, "raises risk", "lowers risk")
+@@end
+@@new
+<p><code>np.argsort(-absv, axis=1)</code> sorts each member's features by absolute SHAP value, largest first (the minus sign flips the order), and returns column positions. <code>[:, :k]</code> keeps the first <code>k</code> (ten) for every row.</p>
+@@end
+<p>The dashboard's member page reads that table and draws the drivers as a red and blue bar chart, so a nurse sees, for example, "creatinine 2.1 raises risk; discharged home lowers risk", and can open the conversation with the right question. The MLflow model (Chapter 10) goes further and returns the top drivers with every prediction, including over its REST API.</p>
+
+<h2>Global importance: what matters overall</h2>
+<p>Average the absolute SHAP values over all members and you get a ranking of features by overall influence, written to <code>global_importance.parquet</code>. For 90-day admission on v1 data the top five are <code>condition_count</code>, <code>hcc_risk_score</code>, <code>claims_hcc_count</code>, <code>enrollment_hcc_risk_score</code> and <code>age</code>. Every one of them is a fingerprint of the generator's hidden frailty, which is exactly what we would hope the model finds.</p>
+<p>The readmission model tells a different story: its top drivers are <code>lab_creatinine_value</code>, <code>lab_bun_value</code> and recent outpatient spending, kidney function and engagement with care. The MLOps monitor also uses this ranking to decide which drifting features matter most (Chapter 10).</p>
+@@co honest What SHAP does and does not tell you
+<p>SHAP explains the <em>model</em>, not the <em>world</em>. "Outpatient visits raise predicted risk" does not mean visits cause hospital stays; sicker people simply see doctors more. Never present SHAP drivers as causes or as advice to change a feature. They are reasons the model scored this member high, which is exactly what a care manager needs to start a conversation, and no more.</p>
+@@end
+@@pro
+<h4>Implementation notes</h4>
+<ul>
+<li><b>Units.</b> Binary SHAP is in log-odds, so a +0.3 at low base risk moves probability far less than at 50%. Show drivers as ranked directions (as the UI does), not as percentage-point deltas, unless you compute those explicitly.</li>
+<li><b>Calibration is not in the SHAP values.</b> Platt scaling is applied after the tree; drivers explain the raw booster. Since Platt is monotonic, the ranking of drivers and their signs are unaffected.</li>
+<li><b>Model-agnostic fallback.</b> <code>mlops/pyfunc_model.py</code> uses <code>shap.TreeExplainer</code> when the estimator is a tree model and falls back to a <code>PermutationExplainer</code> with a 50-row background otherwise (tested with a logistic-regression plug-in). Categorical columns are encoded to integer codes and decoded back inside the prediction function, because SHAP's maskers need numeric matrices.</li>
+<li><b>Correlated features share credit.</b> <code>hcc_risk_score</code>, <code>claims_hcc_weight</code> and <code>enrollment_hcc_risk_score</code> carry overlapping information, so their individual SHAP values are smaller than the concept's total. Group related features when presenting global importance.</li>
+</ul>
+@@end
+
+@@res Watch and read
+@@v VB9uV-x0gtg | Shapley Additive Explanations (SHAP) | A clear walk through the Shapley value idea applied to models.
+@@d https://shap.readthedocs.io/en/latest/example_notebooks/overviews/An%20introduction%20to%20explainable%20AI%20with%20Shapley%20values.html | SHAP: an introduction to explainable AI with Shapley values | The library author's own tutorial.
+@@d https://christophm.github.io/interpretable-ml-book/shap.html | Interpretable Machine Learning: SHAP | Christoph Molnar's free book chapter, the standard reference.
+@@d https://arxiv.org/abs/1705.07874 | A Unified Approach to Interpreting Model Predictions | The 2017 SHAP paper.
+@@end
+</div>

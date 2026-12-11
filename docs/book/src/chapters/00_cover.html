@@ -1,0 +1,65 @@
+<!--{"id": "cover", "title": "Welcome", "toc": "Welcome and map", "cover": true}-->
+<div class="cover">
+<div class="wrap">
+<h1>The Care Risk Platform, <em>explained from zero</em></h1>
+<p class="blurb">A textbook for curious engineers. It teaches every technology inside one real project, from the first line of Python to streaming threat detection, in the order you would need them. Click any box below to jump to its chapter.</p>
+
+<figure class="map">
+<svg viewBox="0 0 1120 470" role="img" aria-label="Map of the platform: data generation, features, models, MLOps, dashboard, Databricks port and threat detection">
+
+<text x="10" y="22" class="t-s">The care-management risk platform</text>
+<g class="node" data-go="synthetic" tabindex="0" role="link" aria-label="Chapter 4, synthetic data"><rect x="10" y="40" width="160" height="92" rx="14" fill="#3b4fd8" stroke="#2a3a75"/><text x="24" y="70" class="t-h">Synthetic data</text><text x="24" y="92" class="t-s" style="fill:#e0e5ff">generate_raw.py</text><text x="24" y="112" class="t-s" style="fill:#e0e5ff">5,000 fake members</text></g>
+<g class="node" data-go="pandas" tabindex="0" role="link" aria-label="Chapter 3, pandas and parquet"><rect x="200" y="40" width="160" height="92" rx="14" class="bx"/><text x="214" y="70" class="t-h">Raw tables</text><text x="214" y="92" class="t-s">claims, labs, vitals</text><text x="214" y="112" class="t-s">CSV and Parquet</text></g>
+<g class="node" data-go="features" tabindex="0" role="link" aria-label="Chapter 5, features"><rect x="390" y="40" width="160" height="92" rx="14" class="bx"/><text x="404" y="70" class="t-h">Feature table</text><text x="404" y="92" class="t-s">101 columns per member</text><text x="404" y="112" class="t-s">LACE, HCC, Charlson</text></g>
+<g class="node" data-go="models" tabindex="0" role="link" aria-label="Chapter 7, models"><rect x="580" y="40" width="160" height="92" rx="14" fill="#4fc1c6" stroke="#2a3a75"/><text x="594" y="70" class="t-h dark">Risk models</text><text x="594" y="92" class="t-s dark">XGBoost, LightGBM</text><text x="594" y="112" class="t-s dark">FT-Transformer</text></g>
+<g class="node" data-go="mlops" tabindex="0" role="link" aria-label="Chapter 10, MLOps"><rect x="770" y="40" width="160" height="92" rx="14" class="bx"/><text x="784" y="70" class="t-h">MLflow</text><text x="784" y="92" class="t-s">registry, serving,</text><text x="784" y="112" class="t-s">drift, retraining</text></g>
+<g class="node" data-go="streamlit" tabindex="0" role="link" aria-label="Chapter 13, Streamlit"><rect x="960" y="40" width="150" height="92" rx="14" fill="#f7e463" stroke="#2a3a75"/><text x="974" y="70" class="t-h dark">Dashboard</text><text x="974" y="92" class="t-s dark">Streamlit, live</text><text x="974" y="112" class="t-s dark">for care managers</text></g>
+<path class="ar" d="M170 86H196"/><path class="ar" d="M360 86H386"/><path class="ar" d="M550 86H576"/><path class="ar" d="M740 86H766"/><path class="ar" d="M930 86H956"/>
+<g class="node" data-go="ml-basics" tabindex="0" role="link" aria-label="Chapter 6, machine learning basics"><rect x="390" y="160" width="350" height="56" rx="14" class="bx"/><text x="404" y="186" class="t-h">How models learn</text><text x="404" y="204" class="t-s">cohorts, leakage, splits · metrics · SHAP (chapters 6 to 9)</text></g>
+<g class="node" data-go="spark" tabindex="0" role="link" aria-label="Chapter 11, Spark"><rect x="200" y="244" width="250" height="80" rx="14" class="bx"/><text x="214" y="272" class="t-h">Spark and PySpark</text><text x="214" y="294" class="t-s">same 101 features, any data size</text></g>
+<g class="node" data-go="databricks" tabindex="0" role="link" aria-label="Chapter 12, Databricks"><rect x="470" y="244" width="270" height="80" rx="14" fill="#e8452c" stroke="#2a3a75"/><text x="484" y="272" class="t-h">Databricks port</text><text x="484" y="294" class="t-s" style="fill:#ffe1db">Delta, Unity Catalog, Workflows</text></g>
+<path class="ar" d="M470 132V240"/><path class="ar" d="M800 132C800 220 760 284 744 284"/>
+<g class="node" data-go="streaming" tabindex="0" role="link" aria-label="Chapter 14, streaming and Kafka"><rect x="10" y="360" width="330" height="92" rx="14" class="bx"/><text x="24" y="390" class="t-h">Real-time threat detection</text><text x="24" y="412" class="t-s">Kafka-ready stream · rules · LightGBM</text><text x="24" y="432" class="t-s">Isolation Forest · EWMA monitor</text></g>
+<g class="node" data-go="email" tabindex="0" role="link" aria-label="Chapter 15, email threats"><rect x="360" y="360" width="250" height="92" rx="14" class="bx"/><text x="374" y="390" class="t-h">Email threat classifier</text><text x="374" y="412" class="t-s">headers, lookalike domains,</text><text x="374" y="432" class="t-s">TF-IDF + logistic regression</text></g>
+<g class="node" data-go="git" tabindex="0" role="link" aria-label="Chapter 16, Git and GitHub"><rect x="630" y="360" width="230" height="92" rx="14" class="bx"/><text x="644" y="390" class="t-h">Git and GitHub</text><text x="644" y="412" class="t-s">history, pull requests,</text><text x="644" y="432" class="t-s">hosting and deploys</text></g>
+<g class="node" data-go="python" tabindex="0" role="link" aria-label="Chapter 2, Python"><rect x="880" y="360" width="230" height="92" rx="14" fill="#172557" stroke="#4fc1c6" stroke-width="2"/><text x="894" y="390" class="t-h">Python everywhere</text><text x="894" y="412" class="t-s">the language under</text><text x="894" y="432" class="t-s">every box (chapter 2)</text></g>
+<path class="ar" d="M860 132C860 300 760 330 520 356"/>
+<text x="770" y="236" class="t-s">same MLflow store</text>
+</svg>
+</figure>
+</div>
+</div>
+
+<div class="wrap">
+<h2>Who this book is for</h2>
+<p class="lede">You can open a terminal and you are curious. Maybe you have written a little Python, maybe none. You have heard words like <em>Spark</em>, <em>Kafka</em>, <em>MLflow</em> and <em>Databricks</em> in job adverts, and you want to actually understand them, not just list them on a CV.</p>
+<p>This book takes one working project, a care-management risk platform built on fully synthetic health-insurance data, and uses it as a laboratory. Every chapter introduces one technology the way a good professor would: what problem it solves, where it came from, the mental model you need, how it is used in <em>our</em> code, and where to go next. By the end you will have the vocabulary and the intuition of a working data engineer, machine-learning engineer and MLOps engineer, plus a real codebase you can point at.</p>
+
+<h2>What the project does, in one paragraph</h2>
+<p>A health plan (an insurance company) pays for its members' medical care. A small share of members account for most hospital stays and costs, and many of those stays could be prevented if a nurse called at the right moment. Our platform reads a plan's records (claims, lab results, vital signs), turns them into a tidy table of 101 facts per member, trains models that predict who is likely to be admitted to hospital, readmitted, visit the emergency room or become expensive, explains <em>why</em> for each member, tracks and monitors those models like production software, and shows a ranked worklist to care managers in a web dashboard. A separate security module watches portal logins, record access, claims and emails in real time for attacks.</p>
+
+@@co honest Read this first
+<p>Every member, claim, lab, login and email in this project is generated by a script. There is no real patient data anywhere. The model results are measured honestly on held-out synthetic data, so they show that the pipelines work and how methods compare, not how they would perform at a real health plan. Parts that were written but never run against real infrastructure (a Databricks workspace, a Kafka broker, Model Serving) are labelled as such in their chapters.</p>
+@@end
+
+<h2>How to read it</h2>
+<div class="grid">
+<div class="card"><h4>Pick your code depth</h4><p>The switch at the top right changes only how code is explained. "New to code" walks through files line by line and defines every Python word. "I write code" shows design decisions and gotchas instead.</p></div>
+<div class="card"><h4>Hover the dotted words</h4><p>Words with a dotted underline, like <dfn tabindex="0" data-tip="A short definition pops up when you hover or tap a dotted word. The full list is in the glossary at the end.">this one</dfn>, have a definition. Tap them on a phone.</p></div>
+<div class="card"><h4>Play with the demos</h4><p>Most chapters have a small interactive model of the idea: drag a threshold, make data drift, watch Kafka rebalance. Ten seconds of play beats a page of text.</p></div>
+<div class="card"><h4>Watch, then read code</h4><p>Each chapter ends with hand-picked videos and official docs. A good order: read the chapter, watch the short video, then open the file in the repository.</p></div>
+</div>
+<p><button class="btn" type="button" data-open-mode>Change how code is explained</button></p>
+
+<h2>The road map</h2>
+<p>The chapters follow the data. We start with the business problem and the language, follow the records as they become features, learn how models are trained and judged, then learn how to run them like production software, scale them to big data, put them in front of users, protect the system, and ship it.</p>
+<ol class="steps">
+<li><b>The world and the language</b> (chapters 1 to 5). Health insurance in ten minutes, Python, pandas and Parquet, fake data that behaves like real data, and feature engineering.</li>
+<li><b>Machine learning</b> (6 to 9). Supervised learning without the maths fog, the models we use from logistic regression to transformers, how to tell whether a model is any good, and how to explain each prediction.</li>
+<li><b>Operating models</b> (10). MLOps with MLflow: tracking, registry, serving, drift monitoring and retraining.</li>
+<li><b>Big data</b> (11 and 12). Apache Spark, then the Databricks lakehouse with Delta Lake and Unity Catalog.</li>
+<li><b>Products and security</b> (13 to 15). A Streamlit dashboard, real-time detection with Kafka, and an email threat classifier.</li>
+<li><b>Shipping</b> (16 and 17). Git and GitHub, hosting, and a final tour that runs the whole platform end to end.</li>
+</ol>
+<p>Ready? Start with <a href="#problem">Chapter 1: the problem we are solving</a>, or jump straight to <a href="#python">Python</a> if you already know the healthcare side.</p>
+</div>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Care Risk Platform, Explained</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Mono:wght@400;600&family=Red+Hat+Text:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+{{CSS}}
+</style>
+</head>
+<body class="{{BODYCLASS}}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#b3bbdc"/></marker></defs></svg>
+<header class="top">
+  <button class="btn menu-btn" type="button" aria-label="Contents">Contents</button>
+  <a class="brand" href="#cover">Care Risk Platform, <span>Explained</span></a>
+  <span class="grow"></span>
+  <div class="seg" role="group" aria-label="Code depth">
+    <button type="button" data-mode="new" aria-pressed="true"><span class="long">New to code</span><span class="short">New</span></button>
+    <button type="button" data-mode="pro" aria-pressed="false"><span class="long">I write code</span><span class="short">Pro</span></button>
+  </div>
+</header>
+<div class="shell">
+<nav class="toc" aria-label="Chapters">
+{{TOC}}
+</nav>
+<main>
+{{CHAPTERS}}
+</main>
+</div>
+
+<div class="modal" id="modeModal" role="dialog" aria-modal="true" aria-labelledby="mm-h">
+  <div class="box">
+    <h2 id="mm-h">How much code do you read today?</h2>
+    <p>This book explains every technology from scratch either way. Your answer only changes how the <b>code</b> is explained. You can switch any time with the toggle at the top right.</p>
+    <div class="choice">
+      <button type="button" data-pick="new">
+        <span class="pill mid">Recommended if unsure</span>
+        <b>I am new to code</b>
+        <span>Show me code line by line. Explain every Python word, symbol and library call the first time it appears.</span>
+        <pre>df.groupby("member_id").size()
+→ "group the rows by member, then count rows in each group"</pre>
+      </button>
+      <button type="button" data-pick="pro">
+        <span class="pill ok">Faster</span>
+        <b>I already write code</b>
+        <span>Skip the Python basics. Show the key ideas, design decisions, trade-offs and gotchas in each file.</span>
+        <pre>groupby → hash aggregate; size() counts rows incl. NaN,
+count() would skip them</pre>
+      </button>
+    </div>
+  </div>
+</div>
+<script>
+{{JS}}
+</script>
+</body>
+</html>

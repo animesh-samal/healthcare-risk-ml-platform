@@ -1,0 +1,121 @@
+<!--{"id": "evaluate", "num": 8, "part": "Part II · Machine learning", "title": "Is the model any good? Metrics, calibration and fairness", "toc": "Judging models", "blurb": "Accuracy is useless when only 5% of members have the event. Learn the metrics that match the business question: ranking (AUROC, AUPRC, lift), trust in the numbers (calibration), uncertainty (bootstrap intervals), money (Gini, cost capture) and fairness across groups.", "chips": ["Confusion matrix", "AUROC and AUPRC", "Precision at top 5%", "Calibration", "Fairness gates"]}-->
+<div class="wrap">
+<p class="lede">A care manager does not care about a model's accuracy. They care about one question: "if I call the 250 members at the top of this list, how many of those calls will matter?" The right metric is the one that answers the question the business is actually asking. This chapter builds the toolkit from the ground up.</p>
+
+<h2>The confusion matrix</h2>
+<p>Pick a threshold: members above it get a call. Every member then lands in one of four boxes, depending on whether we called them and whether they were in fact admitted. Everything else is built from these four numbers.</p>
+<div class="grid">
+<div class="card"><h4 style="color:#8ff0bf">True positive</h4><p>Called, and they would have been admitted. A useful call.</p></div>
+<div class="card"><h4 style="color:#f7c96a">False positive</h4><p>Called, but they were fine. A wasted call (though rarely harmful).</p></div>
+<div class="card"><h4 style="color:#ffb0a3">False negative</h4><p>Not called, and they were admitted. A missed chance.</p></div>
+<div class="card"><h4 style="color:#9aa6ff">True negative</h4><p>Not called, and fine. Correctly left alone.</p></div>
+</div>
+<ul>
+<li><b>Precision</b> = TP / (TP + FP): of the calls made, the share that mattered.</li>
+<li><b>Recall</b> (sensitivity, true positive rate) = TP / (TP + FN): of all admissions, the share we caught.</li>
+<li><b>False positive rate</b> = FP / (FP + TN): of people who were fine, the share we bothered.</li>
+</ul>
+<div class="widget" data-w="threshold"></div>
+
+<h2>AUROC: ranking quality in one number</h2>
+<p>Slide the threshold from top to bottom and plot recall against false positive rate at every step: that curve is the <dfn tabindex="0" data-tip="Receiver Operating Characteristic: a curve of true positive rate against false positive rate across all thresholds.">ROC curve</dfn>. The area under it, <b>AUROC</b>, has a lovely plain-English meaning: <em>pick one member who was admitted and one who was not at random; AUROC is the probability the model ranked the admitted one higher</em>. 0.5 is a coin flip, 1.0 is perfect. Our 90-day admission champion scores 0.756.</p>
+@@co history A bit of history
+<p>ROC curves were invented by radar engineers in the Second World War to measure how well operators could tell enemy aircraft from noise on screen. "Receiver operating characteristic" describes the radar receiver. Medicine adopted them in the 1970s for diagnostic tests.</p>
+@@end
+
+<h2>AUPRC: the metric for rare events</h2>
+<p>AUROC has a blind spot with rare outcomes: with 95% negatives, a model can have a decent AUROC while its top list is still mostly false alarms. The <dfn tabindex="0" data-tip="Area under the precision-recall curve, also reported as average precision. Its no-skill value equals the prevalence.">precision-recall curve</dfn> plots precision against recall instead, and its area, <b>AUPRC</b>, focuses on how clean the top of the list is. Its no-skill value is the prevalence: 0.048 for 90-day admission. Our champion's 0.249 is about five times that. AUPRC is the metric our code uses to pick champions and gate promotions.</p>
+
+<h2>Precision at the top 5% and lift</h2>
+<p>The most business-friendly numbers are the simplest: if we call the top 5% (250 of 5,000 members), what share of them are admitted? For the 90-day admission champion, <b>30%</b>, against a base rate of 4.8%. Dividing the two gives <b>lift</b>: 6.2. In plain words, a call guided by the model is six times as likely to reach someone heading to hospital as a random call. That one sentence is what you would put in front of a director.</p>
+@@code python models/metrics.py
+top = _top_mask(p, k)                      # True for the highest-scored 5% of rows
+prev = y.mean()                            # base rate
+out[f"precision_at_top{int(k * 100)}pct"] = float(y[top].mean())
+out[f"lift_at_top{int(k * 100)}pct"] = float(y[top].mean() / prev)
+@@end
+
+<h2>Calibration: can you trust the number itself?</h2>
+<p>Ranking is not everything. If the dashboard says "31% chance of admission", a nurse will read it literally. A model is <dfn tabindex="0" data-tip="A model is calibrated if, among all cases given probability p, about a fraction p actually have the outcome.">calibrated</dfn> when, of all members given 31%, about 31% are admitted. Boosted trees and neural networks are often over- or under-confident even when they rank well.</p>
+<div class="widget" data-w="calib"></div>
+<p>The fix used here is <b>Platt scaling</b> (John Platt, 1999): fit a tiny logistic regression that maps the model's raw score (in log-odds) to the observed outcome on the validation fold. It is monotonic, so it never changes the ranking or the AUROC; it only fixes the numbers.</p>
+@@code python models/train.py
+calibrator = LogisticRegression(C=1e4).fit(logit(gbm[champ]["pv"]).reshape(-1, 1), yv)
+champ_test = calibrator.predict_proba(logit(gbm[champ]["pt"]).reshape(-1, 1))[:, 1]
+@@end
+@@walk Platt scaling
+>>> logit(gbm[champ]["pv"])
+:: <p>Take the champion's predictions on the validation fold and turn them back into log-odds with <code>logit(p) = log(p / (1 - p))</code>, the inverse of the sigmoid.</p>
+>>> .reshape(-1, 1)
+:: <p>scikit-learn expects a 2-D table of features. <code>reshape(-1, 1)</code> turns a flat list of numbers into one column; <code>-1</code> means "as many rows as needed".</p>
+>>> LogisticRegression(C=1e4).fit(..., yv)
+:: <p>Fit a one-feature logistic regression from raw log-odds to the true outcome. <code>C=1e4</code> means almost no regularisation: we want the best straight-line correction.</p>
+>>> calibrator.predict_proba(...)[:, 1]
+:: <p>Apply it to the test predictions. <code>predict_proba</code> returns two columns (probability of 0 and of 1); <code>[:, 1]</code> keeps the second.</p>
+@@end
+<p>Two numbers summarise calibration. The <b>Brier score</b> is the mean squared difference between predicted probability and outcome (lower is better). The <b>expected calibration error (ECE)</b> splits members into ten bins by predicted risk and averages the gap between predicted and observed rate. For 90-day admission the champion's ECE is 0.007: on average its probabilities are within about 0.7 percentage points of reality.</p>
+
+<h2>How sure are we? Bootstrap confidence intervals</h2>
+<p>A test set is one sample. With a different 528 discharges the readmission AUROC would come out different. The <dfn tabindex="0" data-tip="Estimating uncertainty by recomputing a statistic on many resamples of the data drawn with replacement.">bootstrap</dfn> (Bradley Efron, 1979) estimates that wobble without new data: resample the test set with replacement 300 times, recompute the metric each time, and take the middle 95% of results.</p>
+@@code python models/metrics.py
+def bootstrap_ci(y, p, fn, reps=300, seed=0):
+    rng = np.random.default_rng(seed)
+    y, p = np.asarray(y), np.asarray(p)
+    vals = []
+    for _ in range(reps):
+        i = rng.integers(0, len(y), len(y))
+        if y[i].min() == y[i].max():
+            continue
+        vals.append(fn(y[i], p[i]))
+    return [float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))]
+@@end
+@@new
+<p><code>rng.integers(0, len(y), len(y))</code> draws as many random row numbers as there are rows, with repeats allowed. Some rows appear twice, some not at all: that is "sampling with replacement". The <code>if</code> skips a resample that happens to contain only one class, where AUROC is undefined. <code>np.percentile(vals, 2.5)</code> and <code>97.5</code> cut off the extreme 2.5% at each end.</p>
+@@end
+<p>The result is sobering and useful. The readmission champion's AUROC is 0.774, but its interval is 0.69 to 0.84, and the LACE baseline's (0.65 to 0.83) overlaps it almost entirely. With 28 positive cases, we cannot claim the boosted model is better. On the 5,000-member admission test the intervals are tighter (0.72 to 0.80).</p>
+
+<h2>Metrics for cost</h2>
+<p>For the 12-month cost model, "right on average" and "right at the top" both matter:</p>
+<table class="stack">
+<thead><tr><th>Metric</th><th>Question it answers</th><th>Champion (XGBoost, balanced)</th></tr></thead>
+<tbody>
+<tr><td>Normalised Gini</td><td>How well are members ranked by cost? 0 random, 1 perfect.</td><td>0.58</td></tr>
+<tr><td>R²</td><td>Share of variation in cost explained.</td><td>0.29</td></tr>
+<tr><td>Top-5% cost capture</td><td>Share of all next-year dollars spent on the top-5% predicted members.</td><td>27%</td></tr>
+<tr><td>Mean predicted vs actual</td><td>Does the total budget come out right?</td><td>$4,410 vs $4,491</td></tr>
+</tbody></table>
+<p>The Tweedie GLM baseline reached Gini 0.589, slightly <em>above</em> the champion's 0.582. Cost is notoriously noisy (a car accident is not in anyone's claims history), and an R² near 0.3 is typical even in real plans.</p>
+
+<h2>Fairness: does it work equally well for everyone?</h2>
+<p>A model can be accurate overall and still serve one group worse, for example ranking women's risk less accurately than men's. In healthcare that can mean unequal access to help. The platform checks this in two places:</p>
+<ul>
+<li><b>Subgroup AUROC</b> in <code>models/metrics.py</code>: the champion's AUROC and calibration computed separately by gender and ethnicity, written to <code>metrics.json</code>.</li>
+<li><b>A fairness gate</b> in <code>mlops/metrics.py</code>: at the outreach threshold (top 5%), the gap in true positive rate between groups must be at most 0.15 (an "equal opportunity" check) and the AUROC gap at most 0.08, or the model cannot be promoted.</li>
+</ul>
+@@code python mlops/metrics.py
+MAX_TPR_GAP = 0.15          # equal-opportunity difference at the outreach threshold
+MAX_AUROC_GAP = 0.08
+MIN_SELECTION_RATIO = 0.50  # min/max group selection rate. Informational: true risk differs by group, so not gated.
+@@end
+<p>Notice the last line's comment. Selection rates are reported but not gated, because true risk genuinely differs between groups (older members really are admitted more). Forcing equal call rates would mean ignoring real need. Choosing which fairness definition to enforce is a value judgement, and good code writes that judgement down where reviewers can see it.</p>
+@@co honest Limits
+<p>Gender and ethnicity are also model inputs here (documented as an assumption in <code>mlops/README.md</code>). Many organisations remove protected attributes from inputs and keep them only for auditing. With synthetic data the fairness results mostly confirm the machinery works; they say nothing about bias in real care.</p>
+@@end
+@@pro
+<h4>Choosing metrics like a senior engineer</h4>
+<ul>
+<li><b>Match the metric to the action.</b> Capacity-limited outreach → precision/lift at k. Population budgeting → calibration and mean ratio. Model selection under imbalance → AUPRC, with AUROC as a sanity check.</li>
+<li><b>Report the baseline next to every number</b>, and intervals when positives are few.</li>
+<li><b>Calibrate on recent data.</b> Out-of-time prevalence shifts mean a model calibrated on old data will be systematically off; recalibration is cheap and does not alter rankings.</li>
+<li><b>Gate, do not just report.</b> Encoding fairness and performance thresholds in the promotion path (Chapter 10) turns principles into enforcement.</li>
+</ul>
+@@end
+
+@@res Watch and read
+@@v 4jRBRDbJemM | ROC and AUC, Clearly Explained! | StatQuest. The ROC curve built step by step.
+@@v NDY2fH1FitQ | Model Calibration: Expected Calibration Error (ECE) Explained | How the ECE number used in our reports is computed.
+@@d https://scikit-learn.org/stable/modules/calibration.html | scikit-learn: probability calibration | Platt scaling, isotonic regression and reliability diagrams.
+@@d https://scikit-learn.org/stable/modules/model_evaluation.html | scikit-learn: metrics and scoring | Every metric used here, with definitions.
+@@d https://fairlearn.org/main/user_guide/fairness_in_machine_learning.html | Fairlearn: fairness in machine learning | A clear guide to fairness definitions such as equal opportunity.
+@@end
+</div>

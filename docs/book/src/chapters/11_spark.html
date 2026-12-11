@@ -1,0 +1,124 @@
+<!--{"id": "spark", "num": 11, "part": "Part IV · Big data", "title": "Apache Spark and PySpark: when one computer is not enough", "toc": "Spark and PySpark", "blurb": "pandas holds a table in one machine's memory. A real health plan has billions of claim lines. Spark splits the table across many machines and runs your code on all of them. Learn the cluster model, lazy evaluation, the shuffle, and how our 101 features were ported line for line.", "chips": ["Driver and executors", "Partitions", "Lazy evaluation", "Shuffles", "Window functions", "Parity testing"]}-->
+<div class="wrap">
+<p class="lede">Our synthetic plan has 62,076 claims. A large real plan processes that many before breakfast, and keeps ten years of history: billions of rows, terabytes of data. No laptop can hold that in memory. The answer, since the mid-2000s, has been to stop buying a bigger computer and start using many ordinary ones together. Apache Spark is the most popular way to do that.</p>
+
+<h2>From MapReduce to Spark</h2>
+@@co history A bit of history
+<p>In 2004 Google published <b>MapReduce</b>, a way to process web-scale data on thousands of cheap machines: a <em>map</em> step runs on every chunk of data in parallel, and a <em>reduce</em> step combines the results. Yahoo engineers built an open-source version, <b>Hadoop</b>, in 2006. It worked, but every step wrote its results to disk, which made multi-step jobs and machine learning painfully slow.</p>
+<p>In 2009 <b>Matei Zaharia</b>, a PhD student at UC Berkeley's AMPLab, started <b>Spark</b>, which keeps intermediate data in memory and plans whole multi-step jobs at once. It was often 10 to 100 times faster than Hadoop MapReduce. Spark became an Apache top-level project in 2014, and its creators founded <b>Databricks</b> in 2013 to offer it as a service (Chapter 12). Our parity test ran on PySpark 4.0.1.</p>
+@@end
+
+<h2>The cluster model</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 300" role="img" aria-label="A driver sends tasks to three executors, each holding partitions of the data">
+
+<rect x="290" y="20" width="180" height="80" rx="14" fill="#f7e463"/><text x="306" y="50" class="t-h dark">driver</text><text x="306" y="72" class="t-s dark">your PySpark program,</text><text x="306" y="88" class="t-s dark">plans the job</text>
+<g><rect x="20" y="170" width="220" height="110" rx="14" class="bx"/><text x="36" y="198" class="t-h">executor 1</text><rect x="36" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="100" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="164" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/></g>
+<g><rect x="270" y="170" width="220" height="110" rx="14" class="bx"/><text x="286" y="198" class="t-h">executor 2</text><rect x="286" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="350" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="414" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/></g>
+<g><rect x="520" y="170" width="220" height="110" rx="14" class="bx"/><text x="536" y="198" class="t-h">executor 3</text><rect x="536" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="600" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/><rect x="664" y="214" width="56" height="48" rx="6" fill="#4fc1c6"/></g>
+<path class="ar" d="M320 102L140 166"/><path class="ar" d="M380 102V166"/><path class="ar" d="M440 102L620 166"/>
+<text x="560" y="130" class="t-s">sends tasks, gathers results</text>
+<text x="36" y="296" class="t-s">each teal square is one partition: a slice of rows processed by one task on one CPU core</text>
+</svg>
+</figure>
+<ul>
+<li>The <b>driver</b> runs your program. It does not touch most of the data; it builds a plan and hands out work.</li>
+<li><b>Executors</b> are processes on worker machines that do the work and keep data in memory.</li>
+<li>A table is split into <dfn tabindex="0" data-tip="A chunk of a distributed table's rows. Each partition is processed by one task, so the number of partitions sets the maximum parallelism.">partitions</dfn>. One task processes one partition on one core, so 3 executors with 4 cores each can process 12 partitions at once.</li>
+<li>A <b>cluster manager</b> (Databricks, Kubernetes, YARN, or just your laptop in "local mode") starts the executors.</li>
+</ul>
+
+<h2>DataFrames and lazy evaluation</h2>
+<p>PySpark's DataFrame looks like pandas, but it is a <em>description</em> of a computation, not data in memory. Calls like <code>filter</code>, <code>select</code>, <code>join</code> and <code>groupBy</code> are <dfn tabindex="0" data-tip="Operations that define a new DataFrame from an old one without computing anything yet.">transformations</dfn>: they just add steps to a plan. Nothing runs until you call an <dfn tabindex="0" data-tip="An operation that needs a real result (count, collect, write, toPandas), which makes Spark execute the plan.">action</dfn> such as <code>count()</code>, <code>write</code> or <code>toPandas()</code>. Then Spark's optimiser, called Catalyst, rewrites the whole plan (pushing filters down to the Parquet reader, reordering joins, dropping unused columns) and runs it.</p>
+@@co analogy Think of it like this
+<p>pandas is a cook who chops each ingredient the moment you name it. Spark is a head chef who listens to the whole recipe first, notices that three steps need onions and chops them all at once, skips the garnish nobody will eat, and only then sends instructions to twenty line cooks.</p>
+@@end
+
+<h2>The shuffle: the expensive step</h2>
+<p>Some operations need rows with the same key together on one machine: <code>groupBy</code>, <code>join</code>, window functions partitioned by member. Spark must then move data across the network, a <dfn tabindex="0" data-tip="Redistributing rows across partitions (and machines) by key. Involves disk and network I/O, so it is usually the slowest part of a Spark job.">shuffle</dfn>. Most Spark performance work is about shuffling less: filter early, join small tables by broadcasting them, and cluster data on the keys you join by.</p>
+<div class="widget" data-w="shuffle"></div>
+
+<h2>Porting pandas to PySpark</h2>
+<p><code>databricks/src/hcmp/features.py</code> rebuilds all 101 features in PySpark. Comparing it with <code>build_features.py</code> is the best way to learn PySpark, because you already know what each piece computes.</p>
+<h3>Conditional counts instead of filter-then-group</h3>
+<p>pandas made one filtered frame per window and grouped each. In Spark, every extra groupBy is another pass and possibly another shuffle. So the port computes dozens of features in <em>one</em> groupBy, with conditional sums:</p>
+@@code python databricks/src/hcmp/features.py
+def _n(cond):
+    """Count rows where cond holds."""
+    return F.sum(F.when(cond, 1).otherwise(0))
+
+aggs = [_n(is_ed & (sf >= F.date_sub(idx, d))).alias(f"ed_visits_{d}d") for d in (60, 90, 180)]
+...
+F.sum(F.when(is_op & inw, F.col("paid_amt"))).alias(f"op_paid_{lbl}"),
+F.countDistinct(F.when(inw, F.col("rendering_provider_id"))).alias(f"unique_providers_{lbl}"),
+@@end
+@@walk PySpark column expressions
+>>> from pyspark.sql import functions as F
+:: <p>All Spark column functions live in this module, conventionally imported as <code>F</code>. They build <em>expressions</em>, recipes that Spark evaluates on executors.</p>
+>>> F.when(cond, 1).otherwise(0)
+:: <p>Spark's if-then-else for a column: 1 where the condition holds, else 0. Summing that counts matching rows. It is the same idea as SQL's <code>CASE WHEN</code>.</p>
+>>> is_ed & (sf >= F.date_sub(idx, d))
+:: <p>Combine conditions with <code>&amp;</code> (and), <code>|</code> (or) and <code>~</code> (not), with parentheses, just like pandas masks. <code>date_sub</code> subtracts days from a date.</p>
+>>> F.sum(F.when(is_op & inw, F.col("paid_amt")))
+:: <p>Where the condition fails, <code>when</code> without <code>otherwise</code> gives null, and <code>sum</code> ignores nulls. So this adds up only outpatient payments in the window.</p>
+>>> F.countDistinct(F.when(inw, F.col("rendering_provider_id")))
+:: <p>Count distinct providers, considering only claims in the window.</p>
+>>> .alias(f"ed_visits_{d}d")
+:: <p>Name the resulting column. All these expressions go into one <code>groupBy("member_id").agg(*aggs)</code> call: one pass over the data.</p>
+@@end
+
+<h3>Window functions for the episode trick</h3>
+<p>The pandas <code>shift</code> plus <code>cumsum</code> trick from Chapter 3 becomes a <dfn tabindex="0" data-tip="A calculation across a set of rows related to the current row (same member, ordered by date), without collapsing them like groupBy does.">window function</dfn>. A window says "for each member, in date order"; <code>lag</code> looks at the previous row and a running <code>sum</code> numbers the episodes:</p>
+@@code python databricks/src/hcmp/features.py
+w = Window.partitionBy("member_id").orderBy("service_from", "claim_id")
+ip = (ip.withColumn("prev_end", F.lag("service_to").over(w))
+        .withColumn("new_ep", (F.col("prev_end").isNull()
+                               | (F.col("service_from") > F.date_add("prev_end", 1))).cast("int"))
+        .withColumn("episode_no", F.sum("new_ep").over(w.rowsBetween(Window.unboundedPreceding, 0))))
+@@end
+<p>Notice the extra <code>"claim_id"</code> in <code>orderBy</code>. pandas' sort is stable, so ties on date kept file order; Spark has no file order, so the port adds a tie-breaker. Without it, results could differ run to run, a non-determinism bug that is very hard to spot.</p>
+
+<h3>Long to wide with max_by and pivot</h3>
+@@code python databricks/src/hcmp/features.py
+last = w.groupBy("member_id", name_col).agg(F.max_by("value", order).alias("value"))
+wide = last.groupBy("member_id").pivot(name_col, names).agg(F.first("value"))
+@@end
+<p><code>max_by(value, order)</code> returns the value from the row with the greatest <code>order</code>, the most recent result, in one aggregation instead of sort-then-last. <code>pivot</code> with an explicit list of names avoids an extra pass to discover the distinct test names.</p>
+@@pro
+<h4>Porting lessons</h4>
+<ul>
+<li><b>Semantics hide in defaults.</b> pandas <code>groupby().first()</code> skips nulls; Spark's <code>first</code> does not unless asked. The port uses <code>min_by(col, when(col.isNotNull(), rn))</code> to reproduce "first non-null in claim order".</li>
+<li><b>Determinism.</b> Every <code>orderBy</code> in a window needs a total order (add a unique tie-breaker). Labs and vitals get a <code>_row_id</code> in silver for exactly this reason.</li>
+<li><b>One pass, many aggregates.</b> Conditional aggregation trades a little CPU for far fewer scans and shuffles.</li>
+<li><b>Parameterise the date.</b> <code>build_member_features(t, index_date)</code> runs for any snapshot; <code>build_snapshots</code> unions many dates for training.</li>
+<li><b>Python UDFs are a last resort.</b> Everything here is native column expressions, which run in the JVM; a Python UDF would serialise every row to Python and back.</li>
+</ul>
+@@end
+
+<h2>Proving the port is right: a parity test</h2>
+<p>A port is only useful if it computes the same numbers. <code>databricks/tests/test_parity.py</code> starts Spark in local mode on a laptop, reads the raw CSVs with the silver schemas, builds the 2026-07-01 snapshot and compares every column with the pandas output, within a tolerance of 0.001 (0.01 for money). It also checks that the Spark copy of the reference code sets has not drifted from <code>reference.py</code>, by probing each lab rule at its boundary values.</p>
+@@code bash run the parity test locally
+python -m venv .venv && .venv/bin/pip install "pyspark>=3.5" pandas pyarrow numpy
+.venv/bin/python databricks/tests/test_parity.py        # needs Java 17 or 21 installed
+@@end
+<p>Result: <b>101 of 101 feature columns match on all 5,000 members, and 3 of 3 labels.</b> This is the kind of evidence that lets a team retire an old pipeline with confidence.</p>
+
+<h2>Installing Spark on your own machine</h2>
+<ol class="steps">
+<li>Install Java (Spark runs on the JVM): Java 17 or 21, for example from <a href="https://adoptium.net/" target="_blank" rel="noopener">Adoptium</a> or <code>brew install openjdk@21</code>.</li>
+<li><code>pip install pyspark</code> inside a virtual environment. This bundles Spark itself.</li>
+<li>Start a session in Python: <code>spark = SparkSession.builder.master("local[*]").getOrCreate()</code>. <code>local[*]</code> uses all your cores as executors.</li>
+<li>Read a file and explore: <code>df = spark.read.csv("data/raw/claims_header.csv", header=True, inferSchema=True)</code>, then <code>df.groupBy("claim_type").count().show()</code>.</li>
+<li>Open <code>http://localhost:4040</code> while it runs: the Spark UI shows jobs, stages, tasks and shuffles. It is the best teacher of what your code really does.</li>
+</ol>
+<p>Or skip installation entirely and use the free Databricks edition described in the next chapter.</p>
+
+@@res Watch and read
+@@v IELMSD2kdmk | Apache Spark in 100 Seconds | A two-minute overview of what Spark is and why it exists.
+@@v 94w6hPk7nkM | PySpark Tutorial | A long-form beginner course on DataFrames, filtering, grouping and SQL in PySpark.
+@@v zsjvFFKOm3c | SQL Explained in 100 Seconds | Fireship. Spark SQL and our gold views speak SQL, so a quick refresher helps.
+@@d https://spark.apache.org/docs/latest/api/python/getting_started/quickstart_df.html | PySpark DataFrame quickstart | The official, runnable introduction.
+@@d https://spark.apache.org/docs/latest/sql-ref-functions.html | Spark SQL functions reference | Every F.something you will meet.
+@@d https://www.usenix.org/system/files/conference/nsdi12/nsdi12-final138.pdf | The Spark RDD paper (NSDI 2012) | The original research paper, surprisingly readable.
+@@end
+</div>

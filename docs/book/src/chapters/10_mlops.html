@@ -1,0 +1,192 @@
+<!--{"id": "mlops", "num": 10, "part": "Part III · Operating models", "title": "MLOps and MLflow: running models like software", "toc": "MLOps and MLflow", "blurb": "Training a good model is the start, not the end. Learn the discipline that keeps models useful in production: experiment tracking, a model registry with champion and challenger aliases, gated promotion and rollback, batch and REST serving, drift and fairness monitoring, and rule-based retraining.", "chips": ["MLflow tracking", "Model registry and aliases", "pyfunc models", "REST serving", "PSI drift", "Retraining triggers"]}-->
+<div class="wrap">
+<p class="lede">In 2015 a team at Google published a paper with a famous diagram: a tiny black box labelled "ML code" surrounded by huge boxes for data collection, feature extraction, serving, monitoring and configuration. Their point was that the model is a small part of a machine-learning system, and the rest is where systems rot. <b>MLOps</b> is the engineering discipline for that rest, borrowing DevOps ideas (versioning, automation, monitoring, safe deploys) and adding the problems unique to models: data drift, silent decay and fairness.</p>
+
+<h2>The MLOps loop</h2>
+<figure class="panel">
+<svg viewBox="0 0 760 330" role="img" aria-label="Train, register, promote, serve, monitor, retrain loop">
+
+<rect x="30" y="30" width="180" height="70" rx="14" fill="#3b4fd8"/><text x="46" y="60" class="t-h">1 · train.py</text><text x="46" y="82" class="t-s" style="fill:#e0e5ff">log run, register version</text>
+<rect x="290" y="30" width="180" height="70" rx="14" class="bx"/><text x="306" y="60" class="t-h">2 · registry.py</text><text x="306" y="82" class="t-s">gated promote, rollback</text>
+<rect x="550" y="30" width="180" height="70" rx="14" fill="#4fc1c6"/><text x="566" y="60" class="t-h dark">3 · serve</text><text x="566" y="82" class="t-s dark">batch_score.py, REST</text>
+<rect x="550" y="230" width="180" height="70" rx="14" fill="#f7e463"/><text x="566" y="260" class="t-h dark">4 · monitor.py</text><text x="566" y="282" class="t-s dark">drift, fairness, accuracy</text>
+<rect x="290" y="230" width="180" height="70" rx="14" fill="#e8452c"/><text x="306" y="260" class="t-h">5 · retrain.py</text><text x="306" y="282" class="t-s" style="fill:#ffe1db">rules R1 to R6 fire?</text>
+<rect x="30" y="230" width="180" height="70" rx="14" class="bx"/><text x="46" y="260" class="t-h">new data</text><text x="46" y="282" class="t-s">next month's members</text>
+<path class="ar" d="M212 65H286"/><path class="ar" d="M472 65H546"/><path class="ar" d="M640 102V226"/><path class="ar" d="M548 265H474"/><path class="ar" d="M380 228V170C380 140 140 140 120 104"/><path class="ar" d="M212 265H286"/>
+<text x="210" y="160" class="t-s">train a challenger</text>
+<rect x="290" y="130" width="180" height="56" rx="12" fill="#172557" stroke="#4fc1c6"/><text x="306" y="154" class="t-h" style="fill:#4fc1c6">MLflow store</text><text x="306" y="174" class="t-s">runs · models · aliases</text>
+</svg>
+<figcaption><b>Every step is a Python module in <code>mlops/</code></b>, and <code>bash mlops/run_all.sh</code> runs the whole loop locally in about two minutes, including a simulated drift that triggers a retrain.</figcaption>
+</figure>
+
+<h2>MLflow in one page</h2>
+@@co history A bit of history
+<p>MLflow was announced by Databricks in June 2018, led by Matei Zaharia, who had created Apache Spark a decade earlier (Chapter 11). It was open source from day one and is now one of the most used MLOps tools in the world, with version 3 adding features for generative AI. This project was tested with MLflow 3.18.</p>
+@@end
+<p>MLflow has four ideas you need:</p>
+<div class="grid">
+<div class="card"><h4>Tracking</h4><p>Every training run records its parameters, metrics, tags and files (plots, data samples). Like a lab notebook that writes itself.</p></div>
+<div class="card"><h4>Models</h4><p>A standard folder format for a trained model plus its environment, loadable with one call in any language MLflow supports.</p></div>
+<div class="card"><h4>Registry</h4><p>Named models with numbered versions and movable labels (aliases) such as <code>champion</code>. The single source of truth for "what is in production".</p></div>
+<div class="card"><h4>Serving</h4><p>Turn any registered model into a REST endpoint with one command, locally or on a platform like Databricks.</p></div>
+</div>
+
+<h3>Where MLflow stores things</h3>
+<p>A <em>backend store</em> holds the run and registry records; an <em>artifact store</em> holds files. Locally, this project uses a SQLite database, <code>mlops/store/mlflow.db</code>, and a folder beside it. Point the same code at Databricks by setting one environment variable, <code>MLOPS_TARGET=databricks</code>; <code>mlops/config.py</code> then uses the workspace's tracking server and the Unity Catalog registry, where models get three-part names like <code>healthcare_ml.care_mgmt.ip_admit_90d_risk</code>.</p>
+@@code bash browse the runs and registry
+pip install -r mlops/requirements.txt
+PYTHON=python bash mlops/run_all.sh
+python -m mlflow ui --backend-store-uri sqlite:///mlops/store/mlflow.db     # then open http://127.0.0.1:5000
+@@end
+
+<h2>Tracking a run</h2>
+<p>The models training script logs every model it fits. Its small <code>Tracker</code> class wraps the MLflow calls so training still works when MLflow is not installed:</p>
+@@code python models/train.py
+with m.start_run(run_name=f"{target}-{model_name}"):
+    m.set_tags({"target": target, "model": model_name, "model_version": MODEL_VERSION, **(tags or {})})
+    m.log_params({k: v for k, v in params.items() if v is not None})
+    m.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float)) and v is not None})
+    for a in artifacts:
+        m.log_artifact(str(a))
+    if model is not None and flavor is not None:
+        getattr(m, flavor).log_model(model, name="model")
+@@end
+@@walk logging one run
+>>> with m.start_run(run_name=...):
+:: <p>Open a run. Everything logged inside the <code>with</code> block belongs to it; the run is closed automatically at the end, even after an error.</p>
+>>> m.set_tags({...})
+:: <p>Tags are searchable labels: which target, which model, which data version. Later you can filter the MLflow UI to "all readmission runs on v2 data".</p>
+>>> m.log_params({...})
+:: <p>Parameters are the settings used, such as <code>num_leaves</code> and <code>learning_rate</code>. The dict comprehension drops empty values, which MLflow rejects.</p>
+>>> m.log_metrics({...})
+:: <p>Metrics are numbers to compare across runs, such as <code>test_auroc</code>. The filter keeps only plain numbers, since some metric values are lists (confidence intervals).</p>
+>>> getattr(m, flavor).log_model(model, name="model")
+:: <p><code>getattr(m, "lightgbm")</code> is the same as writing <code>m.lightgbm</code>, but chosen at run time from a string. Each library has its own MLflow <dfn tabindex="0" data-tip="MLflow's adapter for a specific library (sklearn, lightgbm, xgboost, pytorch...), which knows how to save and load that library's models.">flavor</dfn> that knows how to save its models.</p>
+@@end
+
+<h2>One model, every way of serving it: pyfunc</h2>
+<p>The MLOps layer does not register a bare LightGBM booster. It registers a <code>RiskModel</code>, a custom class that inherits from <code>mlflow.pyfunc.PythonModel</code>. "pyfunc" means "Python function": a universal interface, <code>predict(dataframe) → dataframe</code>, that every MLflow tool understands. Wrapping the model lets us define one output contract used by batch scoring, the REST API and the dashboard alike:</p>
+<table class="stack">
+<thead><tr><th>Column</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>risk_score</code></td><td>Probability (classification) or predicted dollars (regression)</td></tr>
+<tr><td><code>risk_tier</code></td><td>high, medium or low, from cut-offs learned on the validation set</td></tr>
+<tr><td><code>driver_1_feature</code>, <code>driver_1_value</code>, <code>driver_1_impact</code> ...</td><td>Top-N SHAP drivers for this member (N defaults to 3)</td></tr>
+<tr><td><code>drivers_json</code></td><td>The same drivers as JSON, handy for the UI or an AI assistant</td></tr>
+</tbody></table>
+@@code python mlops/pyfunc_model.py
+class RiskModel(mlflow.pyfunc.PythonModel):
+    def load_context(self, context):
+        from mlops.data import preprocess  # shipped via code_paths
+        self._preprocess = preprocess
+        with open(context.artifacts["estimator"], "rb") as f:
+            self.est = cloudpickle.load(f)
+        with open(context.artifacts["model_config"]) as f:
+            self.cfg = json.load(f)
+        self.background = pd.read_parquet(context.artifacts["background"])
+@@end
+<p><code>load_context</code> runs once when the model is loaded, wherever that is: it unpickles the estimator, reads the feature list and category levels, and loads a background sample for SHAP. <code>code_paths</code> in <code>train.py</code> ships the <code>mlops</code> package inside the model, so the exact same preprocessing runs in training, batch and serving. This defeats a classic production bug called <dfn tabindex="0" data-tip="When features are computed differently at training time and at serving time, so the live model sees inputs unlike those it learned from.">training-serving skew</dfn>.</p>
+@@pro
+<h4>Why these choices</h4>
+<ul>
+<li><b>Explicit signature.</b> <code>build_signature</code> logs input and output schemas, so a serving endpoint can reject a request with a missing column instead of returning garbage.</li>
+<li><b>cloudpickle, not plain pickle</b>, because estimators from plug-in modules (and closures) must deserialise in a different process without the original import path.</li>
+<li><b>Inference params</b> (<code>top_n</code>, <code>explain</code>) let a caller switch off SHAP for fast bulk scoring and keep it for the UI, with one model artefact.</li>
+<li><b>A trainer plug-in contract</b> (<code>trainers.py</code>): any function <code>train(X_train, y_train, X_valid, y_valid, task)</code> returning an sklearn-style estimator plugs in via <code>--trainer module:function</code>. The adapter <code>adapters/models_thread.py</code> registers the champions from <code>models/</code> without retraining them.</li>
+</ul>
+@@end
+
+<h2>The registry: versions and aliases</h2>
+<p>Each time <code>train.py</code> logs a model with a registered name, the registry creates a new numbered <em>version</em>: v1, v2, v3. Versions never change. What moves are <dfn tabindex="0" data-tip="A named, movable pointer to one model version, such as champion. Code loads models:/name@champion and gets whatever version the alias points to.">aliases</dfn>, named pointers. This project uses three:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 200" role="img" aria-label="Model versions v1 to v4 with aliases champion, challenger and previous_champion">
+<text x="20" y="26" class="t-h">registered model: ip_admit_90d_risk</text>
+<g><rect x="20" y="60" width="140" height="56" rx="10" class="bx"/><text x="36" y="94" class="t-h">v1</text></g>
+<g><rect x="200" y="60" width="140" height="56" rx="10" class="bx"/><text x="216" y="94" class="t-h">v2</text></g>
+<g><rect x="380" y="60" width="140" height="56" rx="10" fill="#4fc1c6"/><text x="396" y="94" class="t-h dark">v3</text></g>
+<g><rect x="560" y="60" width="140" height="56" rx="10" fill="#f7e463"/><text x="576" y="94" class="t-h dark">v4</text></g>
+<rect x="190" y="140" width="160" height="34" rx="17" fill="#172557" stroke="#8590bd"/><text x="270" y="162" text-anchor="middle" class="t-m">@previous_champion</text>
+<rect x="380" y="140" width="140" height="34" rx="17" fill="#4fc1c6"/><text x="450" y="162" text-anchor="middle" class="t-m dark">@champion</text>
+<rect x="560" y="140" width="140" height="34" rx="17" fill="#f7e463"/><text x="630" y="162" text-anchor="middle" class="t-m dark">@challenger</text>
+<path d="M270 140V118" stroke="#8590bd" stroke-width="2"/><path d="M450 140V118" stroke="#4fc1c6" stroke-width="2"/><path d="M630 140V118" stroke="#f7e463" stroke-width="2"/>
+</svg>
+<figcaption><b>Production code never names a version.</b> It loads <code>models:/ip_admit_90d_risk@champion</code>. Promotion and rollback are just moving an alias, which takes milliseconds and needs no redeploy.</figcaption>
+</figure>
+<ul>
+<li><b>champion</b>: serves production.</li>
+<li><b>challenger</b>: the newest candidate. Every training run registers here; the very first one also becomes champion.</li>
+<li><b>previous_champion</b>: kept for one-step rollback.</li>
+</ul>
+<p>Older MLflow versions used fixed "stages" (Staging, Production, Archived). Those are deprecated; aliases are more flexible and are what Unity Catalog supports.</p>
+
+<h2>Promotion with a gate</h2>
+<p>Promotion must not be a human clicking a button because a number looked higher. <code>registry.promote</code> re-scores <em>both</em> models on the same current holdout (so a model trained on older data is judged fairly), then applies rules: the challenger's primary metric must be strictly higher (a tie keeps the champion), and it must pass the fairness gate from Chapter 8. Every decision, promoted or not, is logged as an MLflow run tagged <code>mlops.kind=promotion</code>: an audit trail.</p>
+<div class="widget" data-w="gate"></div>
+@@code bash
+python -m mlops.registry status   --task ip90
+python -m mlops.registry promote  --task ip90             # gated
+python -m mlops.registry promote  --task ip90 --force     # manual override, still logged
+python -m mlops.registry rollback --task ip90             # champion <- previous_champion
+@@end
+
+<h2>Serving: batch and real time</h2>
+<p><b>Batch scoring</b> is how most healthcare models run: once a week or month, score every member and write a file or table. <code>mlops/batch_score.py</code> loads <code>@champion</code>, scores the feature snapshot and writes <code>mlops/outputs/scores/&lt;task&gt;_&lt;timestamp&gt;_v&lt;version&gt;.parquet</code>, so every score file says which model version made it.</p>
+<p><b>Real-time serving</b> answers one request at a time over HTTP. MLflow can serve any registered model as a <dfn tabindex="0" data-tip="A web interface where programs send requests (usually JSON over HTTP) to a URL and get responses back.">REST API</dfn>:</p>
+@@code bash mlops/serve.sh (simplified)
+mlflow models serve -m "models:/ip_admit_90d_risk@champion" -h 127.0.0.1 -p 5001 --env-manager local
+@@end
+<p>The client sends members as JSON in pandas' "split" layout (column names once, then rows) and gets the output contract back:</p>
+@@code python mlops/rest_client.py
+payload = {"dataframe_split": json.loads(df.to_json(orient="split", index=False)),
+           "params": {"top_n": top_n, "explain": True}}
+req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+@@end
+<p>On Databricks, <code>mlops/databricks/serving_endpoint.py</code> creates a Model Serving endpoint on the Unity Catalog alias, with inference tables that log every request. That path is written but was not run against a real workspace.</p>
+
+<h2>Monitoring: is the model still right?</h2>
+<p>Models decay silently. The population changes (a new employer group joins), coding practices change, a pandemic happens. The real outcome for a 90-day prediction arrives 90 days later, so you cannot wait for accuracy to drop. Instead, <code>monitor.py</code> watches what it can see immediately:</p>
+<ol class="steps">
+<li><b>Feature drift.</b> For each feature, compare this batch's distribution with the training data using the Population Stability Index (PSI), and rank drifting features by SHAP importance, because drift in an unimportant feature hardly matters.</li>
+<li><b>Prediction drift.</b> PSI of the risk score itself.</li>
+<li><b>Fairness.</b> Selection rates and mean scores by gender and ethnicity, at the outreach threshold.</li>
+<li><b>Performance</b>, once labels arrive, on the test split only so training rows do not flatter it.</li>
+</ol>
+<p>PSI compares two histograms: split the training values into ten equal-count bins, count the share of new values in each bin, and add up <code>(new - old) × ln(new / old)</code> across bins. Rules of thumb from credit scoring, where PSI was born: below 0.1 stable, 0.1 to 0.25 moderate, above 0.25 major.</p>
+<div class="widget" data-w="psi"></div>
+@@code python mlops/metrics.py (core of psi)
+edges = np.unique(np.nanquantile(e_num.dropna(), np.linspace(0, 1, bins + 1)))
+edges[0], edges[-1] = -np.inf, np.inf
+...
+ef, af = np.clip(ef, 1e-4, None), np.clip(af, 1e-4, None)
+return float(np.sum((af - ef) * np.log(af / ef)))
+@@end
+@@new
+<p><code>np.linspace(0, 1, 11)</code> makes 11 evenly spaced numbers from 0 to 1; <code>nanquantile</code> turns them into the values that cut the training data into ten equal-count bins. The outer edges become minus and plus infinity so no new value falls outside. <code>clip(..., 1e-4)</code> replaces empty bins with a tiny number, because <code>log(0)</code> is minus infinity.</p>
+@@end
+
+<h2>Retraining: rules, not vibes</h2>
+<p><code>retrain.py</code> reads the latest monitoring report and fires if any rule is true. The thresholds are documented as assumptions to tune with the business:</p>
+<table class="stack">
+<thead><tr><th>Rule</th><th>Fires when</th></tr></thead>
+<tbody>
+<tr><td>R1 prediction drift</td><td>risk-score PSI ≥ 0.20</td></tr>
+<tr><td>R2 key-feature drift</td><td>max PSI among the 10 most important features ≥ 0.25</td></tr>
+<tr><td>R3 broad drift</td><td>10% or more of features have PSI ≥ 0.25</td></tr>
+<tr><td>R4 performance decay</td><td>primary metric below 90% of the champion's test metric (needs labels)</td></tr>
+<tr><td>R5 fairness</td><td>fairness gate failed on labelled data</td></tr>
+<tr><td>R6 staleness</td><td>champion older than 90 days</td></tr>
+</tbody></table>
+<p>A fired rule trains a new challenger and sends it through the same promotion gate. So retraining never pushes a worse model into production automatically: it can only propose one. In the demo, <code>simulate_drift.py</code> creates a shifted copy of the population, the monitor flags it, and the trigger retrains and runs the gate.</p>
+@@co honest What has and has not been run
+<p>The whole local loop (train, register, gate, batch score, REST serving, monitor, retrain) runs end to end with MLflow 3.18. The Databricks pieces in <code>mlops/databricks/</code> (Unity Catalog registry, Spark batch scoring with <code>spark_udf</code>, Model Serving endpoint, scheduled job) are written against current APIs but have not run in a workspace.</p>
+@@end
+
+@@res Watch and read
+@@v iY55ihGcsOM | What Is MLOps? | A short overview of why models need operations.
+@@v RnYa3QsXRAc | MLflow Tutorial Part 1: Experiment Tracking | Hands-on runs, params, metrics and the UI.
+@@v Gjnup-PuquQ | Docker in 100 Seconds | Fireship. Containers are how MLflow and Databricks package model environments for serving.
+@@d https://mlflow.org/docs/latest/ | MLflow documentation | Tracking, models, registry and serving.
+@@d https://mlflow.org/docs/latest/ml/model-registry/ | MLflow model registry | Versions, aliases and how to load models:/name@alias.
+@@d https://papers.nips.cc/paper/2015/hash/86df7dcfd896fcaf2674f757a2463eba-Abstract.html | Hidden Technical Debt in Machine Learning Systems | The 2015 Google paper that started the MLOps conversation.
+@@end
+</div>

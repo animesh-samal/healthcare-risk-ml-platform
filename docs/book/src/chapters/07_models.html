@@ -1,0 +1,168 @@
+<!--{"id": "models", "num": 7, "part": "Part II · Machine learning", "title": "The models: from logistic regression to transformers", "toc": "The models", "blurb": "Our training script fits seven kinds of model per target. Understand each one from the inside: the straight line behind logistic regression, the questions a decision tree asks, how boosting stacks hundreds of small trees, why cost needs a Tweedie loss, and what a transformer does with a table.", "chips": ["scikit-learn", "XGBoost and LightGBM", "Tweedie regression", "PyTorch FT-Transformer", "Champion and challenger"]}-->
+<div class="wrap">
+<p class="lede">For each of the four targets, <code>models/train.py</code> runs a small tournament. Simple baselines go first, two gradient-boosting libraries compete to be champion, and a deep-learning model enters as a challenger. Understanding why that line-up makes sense is most of what it takes to be a practical ML engineer on tabular data.</p>
+
+<figure class="panel">
+<svg viewBox="0 0 760 220" role="img" aria-label="The model line-up: baselines, champions and challenger">
+<rect x="20" y="20" width="230" height="180" rx="14" class="bx"/><text x="36" y="48" class="t-h">Baselines</text><text x="36" y="76" class="t-s">LACE score → logistic</text><text x="36" y="98" class="t-s">HOSPITAL score → logistic</text><text x="36" y="120" class="t-s">logistic regression, all features</text><text x="36" y="142" class="t-s">cost: prior cost, HCC score,</text><text x="36" y="162" class="t-s">Tweedie GLM</text>
+<rect x="265" y="20" width="230" height="180" rx="14" fill="#4fc1c6"/><text x="281" y="48" class="t-h dark">Champion candidates</text><text x="281" y="76" class="t-s dark">LightGBM</text><text x="281" y="98" class="t-s dark">XGBoost</text><text x="281" y="132" class="t-s dark">winner on validation AUPRC</text><text x="281" y="152" class="t-s dark">(cost: Tweedie deviance)</text><text x="281" y="174" class="t-s dark">is calibrated and saved</text>
+<rect x="510" y="20" width="230" height="180" rx="14" fill="#3b4fd8"/><text x="526" y="48" class="t-h">Challenger</text><text x="526" y="76" class="t-s" style="fill:#e0e5ff">FT-Transformer</text><text x="526" y="98" class="t-s" style="fill:#e0e5ff">deep learning in PyTorch</text><text x="526" y="132" class="t-s" style="fill:#e0e5ff">must prove it beats the</text><text x="526" y="152" class="t-s" style="fill:#e0e5ff">champion before replacing it</text>
+</svg>
+<figcaption><b>Why baselines?</b> A model is only impressive relative to something. If a 4-line clinical score does as well as XGBoost, you ship the clinical score.</figcaption>
+</figure>
+
+<h2>Logistic regression: a weighted vote, squashed</h2>
+<p>Logistic regression gives each feature a weight, adds up <code>weight × value</code> plus a starting value (the intercept), and squashes the total through the sigmoid from Chapter 2 so it lands between 0 and 1. A positive weight raises risk, a negative weight lowers it. The total before squashing is called the <dfn tabindex="0" data-tip="log(p / (1 - p)). Zero log-odds is 50%; each +1 multiplies the odds by about 2.7.">log-odds</dfn>.</p>
+@@code python
+risk = sigmoid(intercept + w1 * age + w2 * ed_visits_6mo + w3 * lace_total + ...)
+@@end
+<p>It is fast, stable, easy to explain, and surprisingly hard to beat. It has one big limitation: it can only draw straight boundaries. It cannot discover on its own that "low oxygen <em>and</em> heart failure" is far worse than either alone, unless you build that combination as a feature.</p>
+<p>Our full-feature baseline wraps it in a scikit-learn <dfn tabindex="0" data-tip="A chain of preprocessing steps and a final model that behaves like one model: fit and predict run every step in order.">pipeline</dfn> so the preprocessing is learned on training data only and replayed identically at prediction time:</p>
+@@code python models/train.py
+def linear_baseline_pipeline(task):
+    cat = make_pipeline(SimpleImputer(strategy="constant", fill_value="missing"), OneHotEncoder(handle_unknown="ignore"))
+    num = make_pipeline(SimpleImputer(strategy="median", add_indicator=True), StandardScaler())
+    pre = ColumnTransformer([("num", num, NUM), ("cat", cat, C.CATEGORICAL)])
+    est = (LogisticRegression(C=0.05, max_iter=3000) if task == "binary"
+           else TweedieRegressor(power=1.5, link="log", alpha=0.5, max_iter=3000))
+    return make_pipeline(pre, est)
+@@end
+@@walk linear_baseline_pipeline
+>>> SimpleImputer(strategy="constant", fill_value="missing")
+:: <p>Categorical columns (gender, ethnicity, plan type): replace a missing value with the word "missing", so it becomes its own category.</p>
+>>> OneHotEncoder(handle_unknown="ignore")
+:: <p>Turn a category into several 0/1 columns, one per value (<code>plan_type_DSNP</code>, <code>plan_type_MAPD</code>, ...). Linear models need numbers, not words. Unknown values at prediction time become all zeros instead of an error.</p>
+>>> SimpleImputer(strategy="median", add_indicator=True)
+:: <p>Numeric columns: fill a missing value with the column's median, and add an extra 0/1 column saying "this was missing". So the model still knows a lab was never taken.</p>
+>>> StandardScaler()
+:: <p>Rescale each column to mean 0 and spread 1. Otherwise dollar amounts (thousands) would dominate flags (0 or 1) when the model is penalised for large weights.</p>
+>>> ColumnTransformer([("num", num, NUM), ("cat", cat, C.CATEGORICAL)])
+:: <p>Send numeric columns through one mini-pipeline and categorical columns through the other, then glue the results side by side.</p>
+>>> LogisticRegression(C=0.05, max_iter=3000)
+:: <p><code>C</code> is the inverse of <dfn tabindex="0" data-tip="A penalty on large weights that discourages the model from relying too heavily on any feature, reducing overfitting.">regularisation</dfn> strength. 0.05 is fairly strong: with 103 correlated features we want the model to spread weight cautiously.</p>
+@@end
+<p>The LACE and HOSPITAL baselines are the same idea with a single feature: a logistic regression on <code>lace_total</code> alone turns the integer score into a probability.</p>
+
+<h2>Decision trees: twenty questions</h2>
+<p>A decision tree predicts by asking yes/no questions about features, each question chosen to separate high-risk from low-risk members as cleanly as possible. Trees capture interactions naturally ("if heart failure, then ask about oxygen") and do not care about scaling or skewed dollar amounts.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 260" role="img" aria-label="A small decision tree splitting on condition count, oxygen saturation and age">
+
+<rect x="280" y="14" width="200" height="44" rx="10" class="bx"/><text x="380" y="42" text-anchor="middle" class="t-m">condition_count ≥ 4 ?</text>
+<rect x="80" y="104" width="220" height="44" rx="10" class="bx"/><text x="190" y="132" text-anchor="middle" class="t-m">age ≥ 75 ?</text>
+<rect x="460" y="104" width="240" height="44" rx="10" class="bx"/><text x="580" y="132" text-anchor="middle" class="t-m">vital_oxygen_saturation &lt; 93 ?</text>
+<path class="ar" d="M330 58L200 100"/><path class="ar" d="M430 58L570 100"/><text x="230" y="80" class="t-s">no</text><text x="510" y="80" class="t-s">yes</text>
+<rect x="20" y="196" width="150" height="50" rx="10" fill="#172557" stroke="#4fc1c6"/><text x="95" y="226" text-anchor="middle" class="t-h" style="fill:#4fc1c6">2% risk</text>
+<rect x="190" y="196" width="150" height="50" rx="10" fill="#172557" stroke="#f7e463"/><text x="265" y="226" text-anchor="middle" class="t-h" style="fill:#f7e463">5% risk</text>
+<rect x="420" y="196" width="150" height="50" rx="10" fill="#172557" stroke="#f39a3c"/><text x="495" y="226" text-anchor="middle" class="t-h" style="fill:#f39a3c">9% risk</text>
+<rect x="590" y="196" width="150" height="50" rx="10" fill="#e8452c"/><text x="665" y="226" text-anchor="middle" class="t-h">24% risk</text>
+<path class="ar" d="M150 148L100 192"/><path class="ar" d="M230 148L260 192"/><path class="ar" d="M540 148L500 192"/><path class="ar" d="M620 148L660 192"/>
+</svg>
+<figcaption><b>An illustrative tree</b> using real feature names; the split values and risks are made up for teaching. A single tree like this is easy to read but crude and unstable: change the data slightly and the questions change.</figcaption>
+</figure>
+
+<h2>Gradient boosting: a team of small trees</h2>
+<p>One tree is weak. The idea of <dfn tabindex="0" data-tip="Building a model as a sum of many small models, each trained to correct the errors of the sum so far.">boosting</dfn> is to build many small trees in sequence, each one trained on the <em>mistakes</em> of all the trees before it, and add their outputs together. Each tree's contribution is shrunk by a <dfn tabindex="0" data-tip="A number between 0 and 1 that scales each new tree's contribution. Smaller values learn slower but generalise better.">learning rate</dfn>, so the model improves in many careful small steps rather than a few big lurches. It is called "gradient" boosting because the mistakes each tree fits are the gradient of the loss, the direction in which the loss falls fastest.</p>
+@@co analogy Think of it like this
+<p>Golf. The first shot gets you near the hole. Each next shot is aimed at where you <em>are</em>, correcting the remaining distance. A small learning rate is like deliberately hitting soft putts: more shots, but you are less likely to overshoot.</p>
+@@end
+<div class="widget" data-w="boost"></div>
+@@co history A bit of history
+<p>Jerome Friedman described gradient boosting machines in 2001. In 2014 Tianqi Chen, then a PhD student at the University of Washington, released <b>XGBoost</b>, which added regularisation and clever engineering; it won so many Kaggle competitions that it became the default for tabular data. In 2016 Microsoft released <b>LightGBM</b>, which bins feature values into histograms and grows trees leaf by leaf, making it much faster on large data. Both are used here, and they take turns winning.</p>
+@@end
+
+<h3>Training LightGBM, line by line</h3>
+@@code python models/train.py
+LGB_PARAMS = {
+    "small": dict(num_leaves=7, min_child_samples=20, learning_rate=0.02, feature_fraction=0.7, bagging_fraction=0.8,
+                  bagging_freq=1, lambda_l2=5.0, verbose=-1, seed=C.RANDOM_STATE),
+    "large": dict(num_leaves=31, min_child_samples=100, learning_rate=0.03, feature_fraction=0.7,
+                  bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0, verbose=-1, seed=C.RANDOM_STATE),
+}
+
+def train_lgb(Xf, yf, Xv, yv, task, size):
+    p = dict(LGB_PARAMS[size])
+    if task == "binary":
+        p.update(objective="binary", metric="binary_logloss")
+    else:
+        p.update(objective="tweedie", tweedie_variance_power=1.5, metric="tweedie")
+    dtr, dva = lgb.Dataset(Xf, yf), lgb.Dataset(Xv, yv)
+    booster = lgb.train(p, dtr, num_boost_round=3000, valid_sets=[dva],
+                        callbacks=[lgb.early_stopping(150, verbose=False)])
+    return booster, {**p, "best_iteration": booster.best_iteration}
+@@end
+@@walk train_lgb
+>>> "small": dict(num_leaves=7, ...)
+:: <p>Two parameter sets. "small" is for the readmission data (about 660 training discharges): tiny trees (7 leaves), slow learning (0.02) and strong penalty (<code>lambda_l2=5</code>) because little data overfits easily. "large" is for the 49,000-row snapshot data.</p>
+>>> feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1
+:: <p>Each tree sees a random 70% of the features and 80% of the rows. Randomness makes the trees different from each other, which reduces overfitting.</p>
+>>> min_child_samples=20
+:: <p>A leaf must contain at least 20 rows, so the tree cannot carve out a rule for one unusual member.</p>
+>>> p = dict(LGB_PARAMS[size])
+:: <p>Copy the chosen settings, so adding the objective below does not change the shared dictionary.</p>
+>>> p.update(objective="binary", metric="binary_logloss")
+:: <p>For yes/no targets, learn probabilities with log loss. For cost, use the Tweedie objective explained below.</p>
+>>> lgb.Dataset(Xf, yf)
+:: <p>LightGBM's own data container. It pre-bins every feature into a histogram once, which is the source of its speed.</p>
+>>> lgb.train(p, dtr, num_boost_round=3000, valid_sets=[dva], callbacks=[lgb.early_stopping(150, ...)])
+:: <p>Add up to 3,000 trees, checking validation loss after each. If 150 trees in a row bring no improvement, stop and remember the best round.</p>
+>>> return booster, {**p, "best_iteration": booster.best_iteration}
+:: <p>Return the trained model and its settings, plus where it stopped, so the exact model can be logged and reproduced.</p>
+@@end
+@@pro
+<h4>Design notes</h4>
+<ul>
+<li><b>Native categoricals.</b> <code>to_X</code> casts gender, ethnicity and plan type to pandas <code>Categorical</code> with a fixed category list saved in <code>model_info.json</code>. LightGBM uses them natively; XGBoost needs <code>enable_categorical=True</code>. Fixing the category list is what keeps training and scoring codes identical.</li>
+<li><b>Size-dependent regularisation</b> is a cheap, honest alternative to a hyper-parameter search on small data, where search mostly fits validation noise.</li>
+<li><b>Champion selection on validation AUPRC</b>, not test, then Platt calibration on the same fold (Chapter 8). The test set is touched only for reporting.</li>
+<li><b>Prediction uses the best iteration explicitly</b> (<code>num_iteration=model.best_iteration</code> / <code>iteration_range</code>), since the booster object holds the extra 150 rounds after the optimum.</li>
+</ul>
+@@end
+
+<h2>Predicting cost: why Tweedie</h2>
+<p>Annual cost has an awkward shape: many members cost almost nothing, most cost a little, and a few cost a fortune. Ordinary regression (minimising squared error) is dominated by the few huge values and happily predicts negative dollars. The <dfn tabindex="0" data-tip="A family of distributions that, for power between 1 and 2, is a mass at zero plus a continuous, right-skewed tail: ideal for insurance claims.">Tweedie distribution</dfn>, from insurance mathematics, has a spike at zero and a long right tail. Using it as the loss, with a log link so predictions are always positive, matches the data. Both the GLM baseline and the boosted champions use Tweedie with power 1.5.</p>
+<p>One extra step: early-stopped Tweedie boosters tend to under-predict the average. The code multiplies predictions by a single <em>balance</em> factor so the mean prediction on the validation fold equals the mean actual cost. Rankings do not change; totals become right, which matters for budgets.</p>
+
+<h2>The deep-learning challenger: FT-Transformer</h2>
+<p>A neural network is layers of weighted sums with simple non-linear functions in between, trained by nudging every weight downhill on the loss (backpropagation). <dfn tabindex="0" data-tip="A neural network architecture built on attention, where each element of the input looks at every other element to decide what matters. Introduced in 2017.">Transformers</dfn>, the architecture behind modern language models, treat input as a sequence of tokens that pay <em>attention</em> to each other.</p>
+<p>The FT-Transformer (Gorishniy and colleagues, 2021) applies that to tables: every feature becomes a token. A numeric value becomes <code>value × w + b</code>, a learned vector; a category gets a learned embedding; and a missing value gets its own learned "missing" token instead of an imputed number, because in claims data missingness carries meaning. A special [CLS] token gathers information from all features through two transformer layers and a final layer predicts the outcome. Our implementation is about 130 lines of plain PyTorch in <code>models/ft_transformer.py</code>.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 210" role="img" aria-label="Features become tokens, attention mixes them, CLS token predicts">
+
+<g font-size="12"><rect x="20" y="30" width="110" height="30" rx="6" fill="#f7e463"/><text x="30" y="50" class="t-m dark">[CLS]</text>
+<rect x="20" y="66" width="110" height="30" rx="6" class="bx"/><text x="30" y="86" class="t-m">age=78</text>
+<rect x="20" y="102" width="110" height="30" rx="6" class="bx"/><text x="30" y="122" class="t-m">a1c=missing</text>
+<rect x="20" y="138" width="110" height="30" rx="6" class="bx"/><text x="30" y="158" class="t-m">plan=MAPD</text>
+<text x="30" y="190" class="t-s">… 103 tokens</text></g>
+<rect x="200" y="30" width="250" height="140" rx="14" fill="#3b4fd8"/><text x="216" y="60" class="t-h">2 transformer layers</text><text x="216" y="86" class="t-s" style="fill:#e0e5ff">4 attention heads, width 32</text><text x="216" y="110" class="t-s" style="fill:#e0e5ff">every token attends to every</text><text x="216" y="130" class="t-s" style="fill:#e0e5ff">other token: learns interactions</text>
+<rect x="520" y="70" width="220" height="60" rx="14" fill="#4fc1c6"/><text x="536" y="98" class="t-h dark">[CLS] → linear head</text><text x="536" y="118" class="t-s dark">probability or log-cost</text>
+<path class="ar" d="M134 100H196"/><path class="ar" d="M452 100H516"/>
+</svg>
+</figure>
+<p>Did it win? No. It trailed the boosted trees on readmission, admission and cost (for 90-day admission, AUROC 0.740 against XGBoost's 0.756). On ER visits it edged ahead on AUROC (0.681 against 0.678) but fell behind on AUPRC (0.273 against 0.280), the metric used to pick champions. And it took about 13 minutes on four CPUs against seconds for the trees. That matches the research literature: on medium-sized tables, gradient boosting usually still wins. Keeping it as a registered challenger is still good practice: if the data grows or changes, it gets a fair chance to prove itself.</p>
+
+<h2>The scoreboard (v1 data)</h2>
+<p>These numbers come straight from <code>models/output/REPORT.md</code>. AUROC and AUPRC are explained in the next chapter; for now, higher is better and 0.5 AUROC is a coin flip.</p>
+<table class="stack">
+<thead><tr><th>Target</th><th>Best baseline</th><th>LightGBM</th><th>XGBoost</th><th>FT-Transformer</th></tr></thead>
+<tbody>
+<tr><td>30-day readmission (AUROC)</td><td>LACE 0.747</td><td>0.757</td><td><b>0.774</b> champion</td><td>0.760</td></tr>
+<tr><td>90-day admission (AUROC)</td><td>logistic 0.744</td><td>0.753</td><td><b>0.756</b> champion</td><td>0.740</td></tr>
+<tr><td>90-day admission (AUPRC)</td><td>logistic 0.238</td><td>0.242</td><td><b>0.249</b></td><td>0.234</td></tr>
+</tbody></table>
+@@co honest Reading the scoreboard honestly
+<p>The boosted models win, but only by a little, and the readmission test set has only 28 positive cases, so its confidence interval (0.69 to 0.84) comfortably includes the LACE score. Two reasons: the generator is driven by one hidden frailty variable that a linear model can approximate well, and good clinical features (LACE, HCC, Charlson) already do much of the work. In a real deployment this result would support shipping the simpler model, or the boosted one only if its explanations and calibration were better. That is a business decision, not a leaderboard one.</p>
+@@end
+
+@@res Watch and read
+@@v yIYKR4sgzI8 | StatQuest: Logistic Regression | StatQuest. The sigmoid, the weights and what "fitting" means.
+@@v ZVR2Way4nwQ | Decision Tree Classification Clearly Explained! | How a tree picks its questions.
+@@v 3CC4N4z3GJc | Gradient Boost Part 1 (of 4): Regression Main Ideas | StatQuest. Boosting explained with pictures; parts 2 to 4 go deeper.
+@@v OtD8wVaFm6E | XGBoost Part 1 (of 4): Regression | StatQuest. What XGBoost adds on top of plain boosting.
+@@v aircAruvnKk | But what is a neural network? | 3Blue1Brown. The best visual introduction to neural networks.
+@@v wjZofJX0v4M | Transformers, explained visually | 3Blue1Brown. Attention and transformers, the idea behind the FT-Transformer.
+@@v ORMx45xqWkA | PyTorch in 100 Seconds | Fireship. What PyTorch is and why researchers love it.
+@@d https://lightgbm.readthedocs.io/en/latest/Parameters-Tuning.html | LightGBM parameter tuning | The official guide to the knobs used above.
+@@d https://arxiv.org/abs/2106.11959 | Revisiting Deep Learning Models for Tabular Data | The FT-Transformer paper.
+@@end
+</div>

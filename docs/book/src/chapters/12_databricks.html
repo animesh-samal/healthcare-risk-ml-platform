@@ -1,0 +1,182 @@
+<!--{"id": "databricks", "num": 12, "part": "Part IV · Big data", "title": "Databricks, Delta Lake and Unity Catalog", "toc": "Databricks and Delta Lake", "blurb": "Databricks is where Spark, storage, governance, machine learning and scheduling live in one platform. Learn the lakehouse idea, Delta Lake's transaction log, the bronze, silver and gold medallion layers, Auto Loader, Unity Catalog, the Feature Store, Workflows and Asset Bundles, all through our port. Plus how to get a free workspace and try it yourself.", "chips": ["Lakehouse", "Delta Lake", "Medallion architecture", "Unity Catalog", "Feature Store", "Asset Bundles"]}-->
+<div class="wrap">
+<p class="lede">If Spark is an engine, Databricks is the whole car: the engine plus storage, a catalogue of every table and model, notebooks, SQL dashboards, job scheduling, MLflow and model serving, all in a web browser and running in your cloud account. Our <code>databricks/</code> folder ports the platform to it as an <em>Asset Bundle</em>, a project you can deploy with one command.</p>
+
+@@co honest Status of this chapter's code
+<p>The Databricks bundle has <b>not been deployed to a real workspace</b>. Its PySpark feature logic is proven locally by the parity test (Chapter 11), and the notebooks and bundle are written against current Databricks APIs, but nothing here has run end to end on Databricks. This chapter teaches the concepts with that code and shows you how to try it.</p>
+@@end
+
+<h2>Warehouses, lakes and the lakehouse</h2>
+<p>For decades companies kept analytics data in a <b>data warehouse</b>: a database tuned for SQL, with strict tables and reliable transactions, but expensive and poor at unstructured data and machine learning. In the 2010s they started dumping everything into a <b>data lake</b>: cheap files (CSV, JSON, Parquet) in cloud storage such as Amazon S3. Lakes were flexible and cheap but chaotic: no transactions, half-written files, no idea which version of a table was current. Teams ended up copying data between a lake and a warehouse, paying twice and arguing about which was right.</p>
+<p>The <b>lakehouse</b>, a term Databricks popularised around 2020, puts warehouse features (transactions, schemas, SQL, governance) directly on top of lake files. The key ingredient is an open table format. Databricks' is Delta Lake.</p>
+@@co history A bit of history
+<p>Databricks was founded in 2013 by the creators of Spark at UC Berkeley, including Ali Ghodsi, Matei Zaharia and Ion Stoica. It open-sourced <b>Delta Lake</b> in 2019, <b>MLflow</b> in 2018 and <b>Unity Catalog</b> in 2024. In June 2025 it launched a permanently free edition for learners, which replaced the older Community Edition (retired on 1 January 2026).</p>
+@@end
+
+<h2>Delta Lake: Parquet with a memory</h2>
+<p>A Delta table is a folder of ordinary Parquet files plus a sub-folder called <code>_delta_log</code>. Each change to the table writes a new numbered JSON file to the log listing which data files were added and which were logically removed. To read the table, an engine replays the log to find the current set of files. That one simple idea gives you:</p>
+<div class="grid">
+<div class="card"><h4>ACID transactions</h4><p>A write either fully appears (its log entry exists) or not at all. Readers never see half a job.</p></div>
+<div class="card"><h4>Time travel</h4><p>Old files are kept for a while, so <code>SELECT ... VERSION AS OF 12</code> reads the table as it was. Great for audits and debugging.</p></div>
+<div class="card"><h4>Updates and MERGE</h4><p>Change or delete rows, or upsert a batch, by rewriting only affected files.</p></div>
+<div class="card"><h4>Schema enforcement</h4><p>A write with the wrong columns or types is rejected unless you explicitly allow evolution.</p></div>
+</div>
+<div class="widget" data-w="delta"></div>
+
+<h2>The medallion architecture</h2>
+<p>Data quality improves in layers, each a set of Delta tables. Databricks calls it the medallion architecture: bronze, silver, gold. Our port adds a landing zone and a reference layer:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 290" role="img" aria-label="Landing, bronze, silver, gold layers with reference tables">
+
+<rect x="10" y="40" width="140" height="170" rx="14" class="bx"/><text x="24" y="68" class="t-h">landing</text><text x="24" y="92" class="t-s">volume of raw</text><text x="24" y="110" class="t-s">CSV files, as</text><text x="24" y="128" class="t-s">delivered</text><text x="24" y="190" class="t-m">raw_files/</text>
+<rect x="190" y="40" width="160" height="170" rx="14" fill="#b4773a"/><text x="204" y="68" class="t-h">bronze</text><text x="204" y="92" class="t-s" style="fill:#fff3e0">all columns as text,</text><text x="204" y="110" class="t-s" style="fill:#fff3e0">+ source file, time,</text><text x="204" y="128" class="t-s" style="fill:#fff3e0">rescued data</text><text x="204" y="190" class="t-m" style="fill:#fff">01 Auto Loader</text>
+<rect x="390" y="40" width="160" height="170" rx="14" fill="#a9b4c6"/><text x="404" y="68" class="t-h dark">silver</text><text x="404" y="92" class="t-s dark">typed, validated,</text><text x="404" y="110" class="t-s dark">de-duplicated;</text><text x="404" y="128" class="t-s dark">bad rows quarantined</text><text x="404" y="190" class="t-m dark">02 silver</text>
+<rect x="590" y="40" width="160" height="170" rx="14" fill="#f7e463"/><text x="604" y="68" class="t-h dark">gold</text><text x="604" y="92" class="t-s dark">member_features,</text><text x="604" y="110" class="t-s dark">labels, risk scores,</text><text x="604" y="128" class="t-s dark">worklist views</text><text x="604" y="190" class="t-m dark">04, 06, SQL</text>
+<path class="ar" d="M152 125H186"/><path class="ar" d="M352 125H386"/><path class="ar" d="M552 125H586"/>
+<rect x="390" y="236" width="360" height="44" rx="12" fill="#172557" stroke="#4fc1c6"/><text x="404" y="263" class="t-s">ref: Charlson map, HCC map, NYU ED, lab rules (03)</text>
+<path class="ar" d="M620 236V214"/>
+</svg>
+<figcaption><b>Why layers?</b> Bronze keeps exactly what arrived, so you can always rebuild. Silver is the trustworthy, typed version. Gold is shaped for one use: features for models, views for people.</figcaption>
+</figure>
+
+<h3>Bronze with Auto Loader</h3>
+<p>New claim files land in a Unity Catalog <em>volume</em>, a governed folder. <b>Auto Loader</b> (the <code>cloudFiles</code> source) notices new files and loads only those, remembering what it has already processed in a checkpoint. Run with <code>availableNow</code>, it processes the backlog and stops, so a scheduled job can use streaming machinery as a reliable incremental batch.</p>
+@@code python databricks/notebooks/01_bronze_ingest.py
+stream = (spark.readStream.format("cloudFiles")
+          .option("cloudFiles.format", "csv")
+          .option("header", "true")
+          .option("cloudFiles.schemaLocation", f"{checkpoint_root}/{source}/_schema")
+          .option("cloudFiles.inferColumnTypes", "false")          # strings only in bronze
+          .option("cloudFiles.schemaEvolutionMode", "rescue")
+          .schema(", ".join(f"{c} string" for c in cols))
+          .load(volume_path(CATALOG, source))
+          .select("*",
+                  F.col("_metadata.file_path").alias("_source_file"),
+                  F.col("_metadata.file_modification_time").alias("_file_mtime"),
+                  F.current_timestamp().alias("_ingest_ts")))
+q = (stream.writeStream.format("delta")
+     .option("checkpointLocation", f"{checkpoint_root}/{source}")
+     .trigger(availableNow=True)
+     .toTable(fq(CATALOG, "bronze", source)))
+@@end
+@@walk Auto Loader into bronze
+>>> spark.readStream.format("cloudFiles")
+:: <p>Open a stream using Auto Loader. A stream is a table that keeps growing; Spark processes the new part each time.</p>
+>>> .option("cloudFiles.inferColumnTypes", "false") ... .schema(... "string")
+:: <p>Read every column as text. Bronze must never reject or mangle data because a type guess was wrong. Typing happens in silver.</p>
+>>> .option("cloudFiles.schemaEvolutionMode", "rescue")
+:: <p>If a new, unexpected column appears in a file, put it in a special <code>_rescued_data</code> column instead of failing or silently dropping it.</p>
+>>> F.col("_metadata.file_path").alias("_source_file")
+:: <p>Record which file and when each row came from. This <em>lineage</em> is how you trace a bad number back to a specific delivery.</p>
+>>> .option("checkpointLocation", ...)
+:: <p>Where Auto Loader remembers which files it has already loaded, so a rerun never loads a file twice.</p>
+>>> .trigger(availableNow=True).toTable(...)
+:: <p>Process everything new, write it to the Delta table <code>healthcare_ml.bronze.&lt;source&gt;</code>, then stop.</p>
+@@end
+
+<h3>Silver: types, rules and quarantine</h3>
+<p>The silver notebook casts each column to its real type, checks rules, and splits rows into good and bad. Bad rows are not deleted: they go to a <code>_quarantine</code> table with a list of the rules they failed, so a data steward can fix the source. If more than 1% of any table fails, the job stops.</p>
+@@code python databricks/notebooks/02_silver.py
+RULES = {
+    "claims_header": [("claim_type_valid", F.col("claim_type").isin("IP", "ED", "OP")),
+                      ("dates_ordered", F.col("service_to") >= F.col("service_from")),
+                      ("paid_le_allowed", F.coalesce(F.col("paid_amt") <= F.col("allowed_amt") + 0.01, F.lit(True)))],
+    ...
+}
+w = Window.partitionBy(*key).orderBy(F.desc("_ingest_ts"), F.desc("_source_file"))
+good = good.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn")
+@@end
+<p>The last two lines de-duplicate: if the same claim arrives twice (a resent file), keep only the most recently ingested version. In production you would switch the full overwrite to a Delta <code>MERGE</code> on the natural key, and handle claim adjustments and reversals, both noted as assumptions in the notebook.</p>
+
+<h2>Unity Catalog: one place to govern everything</h2>
+<p>Unity Catalog is Databricks' governance layer: a single catalogue of every table, view, volume, model and function, with permissions, auditing and automatic lineage (which job read which table to write which other table). Everything has a three-part name:</p>
+@@code sql
+catalog.schema.object
+healthcare_ml.silver.claims_header          -- a table
+healthcare_ml.gold.member_features           -- the feature table
+healthcare_ml.care_mgmt.ip_admit_90d_risk    -- a registered MLflow model
+@@end
+<p>Our bundle uses catalog <code>healthcare_ml</code> in production and <code>healthcare_ml_dev</code> in development, with schemas <code>landing</code>, <code>bronze</code>, <code>silver</code>, <code>ref</code>, <code>gold</code> and <code>care_mgmt</code>. Because the MLOps layer (Chapter 10) uses the same model names and aliases, switching <code>MLOPS_TARGET=databricks</code> points the whole champion and challenger flow at Unity Catalog.</p>
+
+<h2>The Feature Store and point-in-time lookups</h2>
+<p><code>gold.member_features</code> is registered as a Unity Catalog feature table with primary key <code>member_id</code> and a <em>time-series key</em> <code>index_date</code>. Training does not join features by hand; it asks the Feature Engineering client for a point-in-time lookup, which for each label row fetches the features as of that row's own date. That is the leakage protection of Chapter 6, enforced by the platform:</p>
+@@code python databricks/notebooks/05_train.py
+training_set = fe.create_training_set(
+    df=labels,
+    feature_lookups=[FeatureLookup(table_name=FEATURE_TABLE, lookup_key="member_id", timestamp_lookup_key="index_date")],
+    label=LABEL,
+)
+@@end
+<p>Models logged with <code>fe.log_model</code> remember which features they need, so batch scoring is just <code>fe.score_batch(model_uri, members_and_dates)</code>: the platform looks the features up.</p>
+
+<h2>Workflows and Asset Bundles</h2>
+<p>A <b>Workflow</b> (job) is a graph of tasks with dependencies, a schedule and alerting. Our training pipeline, defined in <code>resources/jobs.yml</code>, runs monthly:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 200" role="img" aria-label="Job graph: setup, bronze, silver, reference, gold features, three training tasks, batch score, gold views">
+
+<g class="t-s"><rect x="10" y="80" width="80" height="36" rx="8" class="bx"/><text x="22" y="103">setup_uc</text>
+<rect x="110" y="40" width="90" height="36" rx="8" class="bx"/><text x="120" y="63">bronze</text>
+<rect x="220" y="40" width="80" height="36" rx="8" class="bx"/><text x="232" y="63">silver</text>
+<rect x="110" y="124" width="190" height="36" rx="8" class="bx"/><text x="122" y="147">reference_tables</text>
+<rect x="320" y="80" width="110" height="36" rx="8" fill="#f7e463"/><text x="330" y="103" class="t-s dark">gold_features</text>
+<rect x="450" y="20" width="100" height="36" rx="8" fill="#4fc1c6"/><text x="462" y="43" class="t-s dark">train_ip90</text>
+<rect x="450" y="80" width="100" height="36" rx="8" fill="#4fc1c6"/><text x="462" y="103" class="t-s dark">train_ed90</text>
+<rect x="450" y="140" width="100" height="36" rx="8" fill="#4fc1c6"/><text x="456" y="163" class="t-s dark">train_cost90</text>
+<rect x="570" y="80" width="90" height="36" rx="8" class="bx"/><text x="580" y="103">batch_score</text>
+<rect x="676" y="80" width="76" height="36" rx="8" class="bx"/><text x="684" y="103">gold_views</text></g>
+<path class="ar" d="M90 92L108 62"/><path class="ar" d="M90 104L108 138"/><path class="ar" d="M200 58H216"/><path class="ar" d="M300 62L318 88"/><path class="ar" d="M300 142L318 110"/><path class="ar" d="M430 92L448 42"/><path class="ar" d="M430 98H446"/><path class="ar" d="M430 104L448 154"/><path class="ar" d="M550 40L568 88"/><path class="ar" d="M550 98H566"/><path class="ar" d="M550 156L568 110"/><path class="ar" d="M660 98H672"/>
+</svg>
+<figcaption><b>hcmp_training_pipeline</b>, scheduled for 03:00 on the 1st of each month (New York time), paused by default. A second job, hcmp_batch_scoring, runs weekly.</figcaption>
+</figure>
+<p>A <b>Databricks Asset Bundle</b> describes jobs, notebooks, variables and environments as YAML files in Git, so infrastructure is code: reviewed in pull requests and deployed by a command, not clicked together in a UI. <code>databricks.yml</code> defines two targets: <code>dev</code> (prefixes job names with your user, pauses schedules, uses the dev catalog) and <code>prod</code>.</p>
+@@code yaml databricks/databricks.yml (excerpt)
+targets:
+  dev:
+    mode: development          # prefixes job names with [dev <user>] and pauses schedules
+    default: true
+    variables:
+      catalog: healthcare_ml_dev
+      num_workers: 1
+  prod:
+    mode: production
+    variables:
+      catalog: healthcare_ml
+@@end
+
+<h2>Try it yourself: a free workspace</h2>
+<ol class="steps">
+<li><b>Sign up for Databricks Free Edition</b> at <a href="https://docs.databricks.com/aws/en/getting-started/free-edition" target="_blank" rel="noopener">docs.databricks.com/getting-started/free-edition</a>. It is free, needs no credit card, and gives you a serverless workspace with notebooks, SQL, Unity Catalog and MLflow. It has usage limits and some features (for example custom clusters) are not available, so a few bundle settings will need adjusting.</li>
+<li><b>Explore the UI first.</b> Create a notebook, run <code>spark.range(10).show()</code>, upload <code>data/raw/members.csv</code> as a table, and query it in the SQL editor.</li>
+<li><b>Install the Databricks CLI</b> on your computer: on macOS or Linux <code>brew install databricks/tap/databricks</code>; on Windows <code>winget install Databricks.DatabricksCLI</code> (then restart the terminal). Check with <code>databricks -v</code>; you need version 0.205 or newer.</li>
+<li><b>Log in</b>: <code>databricks auth login --host https://&lt;your-workspace&gt;.cloud.databricks.com</code>. A browser window completes the sign-in.</li>
+<li><b>Validate and deploy the bundle</b> from <code>databricks/</code>, then copy the CSVs into the landing volume and run the pipeline, exactly as in the folder's README.</li>
+</ol>
+@@code bash from databricks/
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+for t in members enrollment claims_header claims_dx labs vitals; do
+  databricks fs cp ../data/raw/$t.csv dbfs:/Volumes/healthcare_ml_dev/landing/raw_files/$t/$t.csv --overwrite
+done
+databricks bundle run -t dev hcmp_training_pipeline
+@@end
+@@pro
+<h4>Production considerations the code already notes</h4>
+<ul>
+<li><b>Incremental silver.</b> Full overwrite is fine for 5,000 members; at scale use Delta change data feed from bronze and <code>MERGE</code> into silver.</li>
+<li><b>Liquid clustering</b> on join keys (<code>member_id, service_from</code>) replaces old partitioning and Z-ordering advice and keeps file layout good as data grows.</li>
+<li><b>Service principals.</b> The prod target leaves <code>run_as</code> commented: production jobs should not run as a person.</li>
+<li><b>Real claims</b> (837 and 835 EDI) need adjustment and reversal handling and ED detection by revenue code 045x or place of service 23, rather than a ready-made <code>claim_type</code>.</li>
+</ul>
+@@end
+
+@@res Watch and read
+@@v XHQTfppfaTM | Databricks Tutorial For Beginners: Full Course | A long walk through the workspace, clusters, notebooks and Delta.
+@@v nAnCu6s1Iyk | Databricks for Data Analysts: Full Beginner Bootcamp (2 Hours) | Good for learning the UI and SQL side.
+@@v sbch85VU4IA | Introduction to Medallion, Multi-Hop Architecture | Bronze, silver and gold explained.
+@@v znv4rM9wevc | Lakehouse with Delta Lake Deep Dive Training | The transaction log, time travel and MERGE in depth.
+@@v Cbf6Fs93Jl4 | Databricks Unity Catalog Explained | Catalogs, schemas, permissions and lineage.
+@@d https://docs.databricks.com/aws/en/getting-started/free-edition | Databricks Free Edition | Sign up and limits.
+@@d https://docs.databricks.com/aws/en/dev-tools/cli/install | Install the Databricks CLI | Official instructions for every operating system.
+@@d https://docs.delta.io/latest/index.html | Delta Lake documentation | The open-source table format, independent of Databricks.
+@@end
+</div>

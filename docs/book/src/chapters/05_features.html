@@ -1,0 +1,104 @@
+<!--{"id": "features", "num": 5, "part": "Part I · The world and the language", "title": "Feature engineering: from claims to 101 columns", "toc": "Feature engineering", "blurb": "Models do not read claims; they read a table with one row per member. This chapter shows how build_features.py turns half a million raw rows into 101 carefully defined facts, including the clinical scores LACE, HOSPITAL, Charlson and CMS-HCC.", "chips": ["Feature families", "Charlson and HCC hierarchies", "LACE and HOSPITAL in code", "The leakage fix"]}-->
+<div class="wrap">
+<p class="lede">A <dfn tabindex="0" data-tip="One measurable property of the thing you predict about, used as a model input. Also called a variable, column or predictor.">feature</dfn> is a fact a model can use, written as a number. "Had 2 ER visits in the last 6 months" is a feature. Feature engineering is the craft of choosing and computing those facts. On tabular data it matters more than the choice of model: a great model on poor features loses to a simple model on good ones.</p>
+
+<h2>The shape of the output</h2>
+<p><code>build_features.py</code> reads the six raw tables and writes <code>data/features/member_features.parquet</code>: 5,000 rows (one per member) by 101 columns, plus <code>labels.csv</code> with three outcomes. The 101 columns fall into families:</p>
+<div style="margin:24px 0">
+<div style="display:grid;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>Utilisation and cost</span><div style="height:18px;border-radius:6px;background:#4fc1c6;width:100%"></div><b>37</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>Conditions and Charlson</span><div style="height:18px;border-radius:6px;background:#5b6cf0;width:51%"></div><b>19</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>LACE and HOSPITAL parts</span><div style="height:18px;border-radius:6px;background:#f7e463;width:41%"></div><b>15</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>Labs (value + abnormal)</span><div style="height:18px;border-radius:6px;background:#e8452c;width:37%"></div><b>14</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>Vitals</span><div style="height:18px;border-radius:6px;background:#f39a3c;width:22%"></div><b>8</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>HCC risk</span><div style="height:18px;border-radius:6px;background:#9aa6ff;width:14%"></div><b>5</b></div>
+<div style="display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2.5em;gap:10px;align-items:center"><span>Demographics</span><div style="height:18px;border-radius:6px;background:#8590bd;width:8%"></div><b>3</b></div>
+</div>
+<p style="font-size:14px;color:var(--ink2);margin-top:10px">The 101 columns listed in <code>EXPECTED_COLUMNS</code>, grouped by family. Every column's exact definition is in <code>docs/DATA_DICTIONARY.md</code>.</p>
+</div>
+
+<h2>Utilisation: counting in time windows</h2>
+<p>Most features are counts or sums over a window before the index date: ER visits in the last 60, 90 and 180 days, 6 and 12 months; paid amounts by setting; distinct providers and distinct primary diagnoses. Why so many windows of the same thing? Because <em>recency</em> matters. Two ER visits last month say something different from two visits a year ago, and a tree model can combine <code>ed_visits_60d</code> and <code>ed_visits_12mo</code> to learn "accelerating". All of them come from the <code>window_agg</code> helper you met in Chapter 3.</p>
+
+<h2>Comorbidity: Charlson and its hierarchy</h2>
+<p>Each Charlson condition gets a flag <code>has_&lt;condition&gt;</code> if any diagnosis code in the last 12 months maps to it. The score then adds the weights, but with a rule doctors call a <em>hierarchy</em>: if you have the severe form of a disease, the mild form does not count again. Metastatic cancer (6 points) replaces plain malignancy (2 points); it does not add to it.</p>
+@@code python build_features.py
+def condition_flags(dx12):
+    code_to_cond = {code: c for c, (codes, _) in CHARLSON.items() for code in codes}
+    dx12 = dx12.assign(cond=dx12.icd10.map(code_to_cond)).dropna(subset=["cond"])
+    flags = pd.crosstab(dx12.member_id, dx12.cond).clip(upper=1)
+    scored = flags.copy()
+    for parent, child in CHARLSON_HIERARCHY.items():
+        scored.loc[scored[parent] == 1, child] = 0
+    raw_score = sum(scored[c] * w for c, (_, w) in CHARLSON.items())
+@@end
+@@walk condition_flags
+>>> code_to_cond = {code: c for c, (codes, _) in CHARLSON.items() for code in codes}
+:: <p>Build a lookup from every ICD-10 code to its condition, e.g. <code>"I50.22" → "congestive_heart_failure"</code>. The underscore <code>_</code> is a name for a value we do not need (the weight).</p>
+>>> dx12.icd10.map(code_to_cond)
+:: <p><code>map</code> looks every code up in the dict. Codes that are not Charlson conditions become NaN, and <code>dropna</code> removes them.</p>
+>>> pd.crosstab(dx12.member_id, dx12.cond).clip(upper=1)
+:: <p><code>crosstab</code> counts how many times each member has each condition: a member-by-condition grid. <code>clip(upper=1)</code> caps counts at 1, turning them into yes/no flags.</p>
+>>> scored.loc[scored[parent] == 1, child] = 0
+:: <p><code>.loc[rows, column]</code> selects and sets cells. For members who have the severe (parent) condition, zero out the mild (child) one before scoring. The original <code>flags</code> keep both, because "has mild liver disease" is still a true fact for the model.</p>
+>>> sum(scored[c] * w for c, (_, w) in CHARLSON.items())
+:: <p>Multiply each flag column by its weight and add them up: the Charlson score for every member at once.</p>
+@@end
+
+<h2>HCC: how Medicare prices sickness</h2>
+<p>The CMS-HCC model groups thousands of diagnosis codes into about a hundred Hierarchical Condition Categories, each with a coefficient estimated from Medicare cost data. A member's risk score is a demographic base plus the sum of their HCC coefficients, after hierarchies (for example HCC8, metastatic cancer, drops HCC11 and HCC12). Our pipeline computes three HCC features from claims, <code>claims_hcc_count</code>, <code>claims_hcc_weight</code> and <code>claims_hcc_new_6mo</code> (categories that appeared only in the last six months, a strong signal of a new problem), and rebuilds an approximate <code>hcc_risk_score</code>. It also keeps the score the plan received on enrollment, <code>enrollment_hcc_risk_score</code>, which uses older data.</p>
+@@co analogy Think of it like this
+<p>Charlson asks "how sick is this person, clinically?" HCC asks "how much will this person cost, financially?" They overlap, but a cheap-to-treat condition can be clinically severe and vice versa. Giving the model both lets it learn which matters for which target.</p>
+@@end
+
+<h2>LACE, in code</h2>
+<p>LACE scores the most recent hospital episode in the last 12 months. The four letters map directly onto four lines:</p>
+@@code python build_features.py
+f["l_score"] = np.where(los.isna(), 0, bucket(los.fillna(0), [0, 1, 2, 3, 6, 13], [0, 1, 2, 3, 4, 5, 7]))
+f["a_score"] = np.where(idx_ep.admit_type.reindex(f.index) == "1", 3, 0)
+f["charlson_capped"] = np.where(f.charlson_raw_score >= 4, 5, f.charlson_raw_score)
+f["e_score"] = f.ed_visits_6mo.clip(upper=4)
+f["lace_total"] = f.l_score + f.a_score + f.charlson_capped + f.e_score
+@@end
+<table class="stack">
+<thead><tr><th>Letter</th><th>Rule</th><th>Points</th></tr></thead>
+<tbody>
+<tr><td><b>L</b>ength of stay</td><td>0 days → 0, 1 → 1, 2 → 2, 3 → 3, 4 to 6 → 4, 7 to 13 → 5, 14+ → 7</td><td>0 to 7</td></tr>
+<tr><td><b>A</b>cuity</td><td>Emergency admission (admit type 1)</td><td>3</td></tr>
+<tr><td><b>C</b>omorbidity</td><td>Charlson score, capped: 4 or more counts as 5</td><td>0 to 5</td></tr>
+<tr><td><b>E</b>R visits</td><td>ER visits in the 6 months before, capped at 4</td><td>0 to 4</td></tr>
+</tbody></table>
+<p>A second variant, <code>lace_c_hcc_total</code>, swaps Charlson for the HCC count, a common adaptation when diagnosis coding is HCC-driven. The HOSPITAL score is built the same way from seven discharge facts: <b>H</b>aemoglobin below 12 at discharge, discharge from <b>O</b>ncology (cancer diagnosis), <b>S</b>odium below 135, a <b>P</b>rocedure during the stay, <b>I</b>ndex admission type urgent or emergent, number of <b>A</b>dmissions in the prior year, and <b>L</b>ength of stay of 5 days or more.</p>
+
+<h2>Labs, vitals and the avoidable ER</h2>
+<p>For each of 7 lab tests the pipeline keeps the most recent value in the last 12 months and an <code>_abnormal</code> flag from the rule in <code>reference.py</code> (for example eGFR below 60 signals kidney disease). Eight vitals keep their most recent value. For ER visits, each primary diagnosis is looked up in the NYU ED table to get the probability the visit was non-emergent; <code>avg_prob_non_emergent</code> and <code>has_non_emergent_ed</code> flag members who use the ER for things a clinic could handle.</p>
+
+<h2>The leakage fix: a lesson in humility</h2>
+<p>The original pipeline had a subtle bug, found later by the models work. Eight hospital stays started before 1 July 2026 and ended after it. <code>build_features.py</code> used their full length of stay and their discharge labs, both of which are <em>in the future</em> on the index date. A model trained on that would be slightly clairvoyant.</p>
+<p><code>models/cohort.py</code> rebuilds the same 101 features for any index date and fixes it: a stay still open on the index date is cut at the index date and has no discharge status yet.</p>
+@@code python models/cohort.py
+# FIX 1: cap stays at the index date. A stay still open has no discharge yet.
+open_stay = pre.service_to >= idx
+pre.loc[open_stay, "service_to"] = idx
+pre.loc[open_stay, "discharge_status"] = np.nan
+@@end
+<p>It also adds two features (<code>months_enrolled</code> and <code>plan_type</code>) and drops members not yet enrolled on the index date. That function, <code>features_at(tables, idx)</code>, is what lets the models train on many monthly snapshots (Chapter 6).</p>
+@@co tip The professional habit
+<p>For every feature, ask: "on the index date, in the real world, would this value already be known?" If a value is only finalised later (discharge status, final claim amount, a lab result that arrives a week after the test), it leaks.</p>
+@@end
+@@pro
+<h4>Engineering notes</h4>
+<ul>
+<li><b>A schema contract.</b> <code>EXPECTED_COLUMNS</code> lists all 101 names, and the build asserts none is missing before writing. The PySpark port in <code>databricks/src/hcmp/features.py</code> uses the identical list, and <code>databricks/tests/test_parity.py</code> checks Spark output against this pandas output: 101 of 101 columns match on all 5,000 members.</li>
+<li><b>Dtype hygiene.</b> After filling, integer-valued count columns are cast back to <code>int</code>; money stays float; labs and vitals stay nullable floats.</li>
+<li><b>Point-in-time everything.</b> The index date is the only clock. Parameterising it (as <code>features_at</code> does) is what turns a one-off script into a feature store you can backfill.</li>
+</ul>
+@@end
+
+@@res Watch and read
+@@d https://github.com/animesh-samal/healthcare-risk-ml-platform/blob/main/docs/DATA_DICTIONARY.md | Our data dictionary | Every raw column and how each of the 101 features is derived.
+@@d https://www.mdcalc.com/calc/3805/lace-index-readmission | LACE index on MDCalc | The clinical calculator, with the original paper.
+@@d https://www.mdcalc.com/calc/3820/hospital-score-readmissions | HOSPITAL score on MDCalc | The seven components and how clinicians use them.
+@@d https://www.mdcalc.com/calc/3917/charlson-comorbidity-index-cci | Charlson Comorbidity Index on MDCalc | Weights and the hierarchy rules.
+@@end
+</div>

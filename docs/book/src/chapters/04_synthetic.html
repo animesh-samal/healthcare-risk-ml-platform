@@ -1,0 +1,94 @@
+<!--{"id": "synthetic", "num": 4, "part": "Part I · The world and the language", "title": "Fake data that behaves like real data", "toc": "Synthetic data", "blurb": "Real health records are protected by law, so this project invents its own. Learn how a generator built from a few probability distributions and one hidden variable produces data realistic enough to train models on, and where it falls short.", "chips": ["Why synthetic data", "Probability distributions", "Latent variables", "v1 versus v2 data"]}-->
+<div class="wrap">
+<p class="lede">You cannot download a million real patients' medical records, and you should not want to. In the United States, health data is protected by HIPAA; in Europe by GDPR; in India by the DPDP Act. So to build and demonstrate a platform you need data that has the <em>shape</em> of real records without belonging to anyone. This chapter shows how <code>generate_raw.py</code> does it with surprisingly little code.</p>
+
+<h2>Why synthetic data, and what it is good for</h2>
+<div class="grid">
+<div class="card"><h4>Good for</h4><p>Building and testing pipelines, demonstrating ideas, teaching, checking that code handles edge cases (transfers, missing labs, members who joined late).</p></div>
+<div class="card"><h4>Not good for</h4><p>Claiming how well a model would work in the real world. The model can only learn patterns the generator put there.</p></div>
+</div>
+@@co honest Keep this in mind for every result in this book
+<p>Our generator is driven mostly by one hidden variable, <em>frailty</em>. That makes the data internally consistent, but simpler than reality. When later chapters report that gradient boosting only slightly beats logistic regression, that is partly a property of the generator, not a law of nature.</p>
+@@end
+
+<h2>The hidden variable: frailty</h2>
+<p>Real patients differ in how sick they are in ways no single record captures. The generator models that with one number per member, drawn from a bell curve and nudged up with age:</p>
+@@code python generate_raw.py
+frailty = rng.normal(0, 1) + 0.03 * (age - 55)
+@@end
+<p>Frailty is never written to any file. It is a <dfn tabindex="0" data-tip="A hidden quantity that is not observed directly but influences things you can observe.">latent variable</dfn>. Everything observable is generated from it: which chronic conditions the member has, how often they visit the doctor and the ER, how long hospital stays last, their lab values. Because all of those share one cause, they become correlated, exactly as in real data where sicker people have more conditions, more visits and worse labs. A model's job is then to recover frailty from its fingerprints.</p>
+<figure class="panel">
+<svg viewBox="0 0 760 260" role="img" aria-label="Frailty drives conditions, visits, stays, costs and labs">
+
+<circle cx="120" cy="130" r="70" fill="#e8452c"/><text x="120" y="126" text-anchor="middle" class="t-h">frailty</text><text x="120" y="148" text-anchor="middle" class="t-s" style="fill:#ffe1db">hidden, never saved</text>
+<g><rect x="330" y="14" width="200" height="38" rx="10" class="bx"/><text x="344" y="38" class="t-s">chronic conditions (sigmoid)</text></g>
+<g><rect x="330" y="62" width="200" height="38" rx="10" class="bx"/><text x="344" y="86" class="t-s">office visits (Poisson)</text></g>
+<g><rect x="330" y="110" width="200" height="38" rx="10" class="bx"/><text x="344" y="134" class="t-s">ER visits (Poisson)</text></g>
+<g><rect x="330" y="158" width="200" height="38" rx="10" class="bx"/><text x="344" y="182" class="t-s">hospital stays and length</text></g>
+<g><rect x="330" y="206" width="200" height="38" rx="10" class="bx"/><text x="344" y="230" class="t-s">labs and vitals (normal)</text></g>
+<path class="ar" d="M190 110L326 33"/><path class="ar" d="M192 122L326 81"/><path class="ar" d="M192 130H326"/><path class="ar" d="M192 140L326 177"/><path class="ar" d="M190 152L326 225"/>
+<rect x="580" y="90" width="160" height="80" rx="12" fill="#4fc1c6"/><text x="594" y="122" class="t-h dark">what the model</text><text x="594" y="144" class="t-h dark">actually sees</text>
+<path class="ar" d="M534 130H576"/>
+</svg>
+</figure>
+
+<h2>Four distributions do all the work</h2>
+<p>A <dfn tabindex="0" data-tip="A rule describing how likely each possible value of a random quantity is.">probability distribution</dfn> describes how a random quantity behaves. The generator needs only four, each matched to the kind of thing it simulates:</p>
+<table class="stack">
+<thead><tr><th>Distribution</th><th>Shape</th><th>Used for</th><th>Code</th></tr></thead>
+<tbody>
+<tr><td>Normal (Gaussian)</td><td>Bell curve around a mean</td><td>Frailty, lab values, blood pressure</td><td><code>rng.normal(14.0, 1.1)</code></td></tr>
+<tr><td>Bernoulli via sigmoid</td><td>Yes or no with a probability</td><td>Has diabetes? Transferred?</td><td><code>rng.random() &lt; sigmoid(b + 0.9*frailty)</code></td></tr>
+<tr><td>Poisson</td><td>Counts of events in a period</td><td>Number of office, ER and hospital visits</td><td><code>rng.poisson(np.exp(-1.1 + 0.5*frailty) * years)</code></td></tr>
+<tr><td>Log-normal</td><td>Positive, long right tail</td><td>Dollar amounts: most bills small, a few huge</td><td><code>rng.lognormal(9.2 + 0.08*los, 0.4)</code></td></tr>
+</tbody></table>
+<p>Notice the pattern <code>np.exp(a + b * frailty)</code> for visit rates. Taking the exponential of a straight line guarantees the rate is positive and makes each unit of frailty <em>multiply</em> the rate. This is exactly the structure of a Poisson regression model, and it is also why the cost model later uses a log link.</p>
+
+<div class="widget" data-w="sigmoid"></div>
+
+<h2>Making codes and dates consistent</h2>
+<p>Realism is in the details. The generator nests conditions the way medicine does (35% of diabetics get the complicated form, coded with a different ICD-10 code), gives each condition an onset date so it only appears on claims after that date, attaches secondary diagnoses to claims with 70% probability (90% in hospital), and simulates transfers: 6% of stays are followed immediately by a second stay elsewhere with discharge status <code>02</code>. Those transfers are why the episode-stitching code in Chapter 3 exists.</p>
+<p>Labs are generated from the conditions: kidney disease lowers eGFR by about 45 points, and creatinine is derived from eGFR with a formula, so the two stay physiologically consistent. Missingness is built in too: each lab is only recorded with some probability, and vitals are captured at about 60% of office visits.</p>
+
+<h2>Dates that make prediction possible</h2>
+<p>Three dates frame the whole project:</p>
+<figure class="panel">
+<svg viewBox="0 0 760 140" role="img" aria-label="Timeline: data start July 2024, index date July 2026, data end September 2026">
+<line x1="40" y1="70" x2="720" y2="70" stroke="#8590bd" stroke-width="3"/>
+<rect x="40" y="56" width="560" height="28" rx="6" fill="#3b4fd8" opacity=".7"/><rect x="600" y="56" width="120" height="28" rx="6" fill="#f7e463" opacity=".8"/>
+<circle cx="40" cy="70" r="8" fill="#fff"/><circle cx="600" cy="70" r="9" fill="#f7e463"/><circle cx="720" cy="70" r="8" fill="#fff"/>
+<text x="40" y="40" class="t-h">2024-07-01</text><text x="40" y="112" class="t-s">DATA_START</text>
+<text x="560" y="40" class="t-h" style="fill:#f7e463">2026-07-01</text><text x="560" y="112" class="t-s">INDEX_DATE: "today"</text>
+<text x="660" y="40" class="t-h">09-30</text><text x="672" y="112" class="t-s">DATA_END</text>
+<text x="200" y="76" class="t-s" style="fill:#fff">history: features may look here</text><text x="606" y="76" class="t-s dark">outcomes</text>
+</svg>
+<figcaption><b>Two years of history, then 90 days of future.</b> The index date is the moment we pretend to stand in. Features look back; labels look forward.</figcaption>
+</figure>
+
+<h2>Version 2: adding a realistic readmission effect</h2>
+<p>A first version of the data had a subtle flaw, found while building the readmission model: every hospital stay was an independent random event. So the chance of being readmitted in the 30 days after a discharge was just the background admission rate (about 5.7% unplanned), with nothing about the stay that predicted it. Real 30-day readmission runs around 14 to 20% and depends on what happened in hospital.</p>
+<p><code>generate_raw_v2.py</code> keeps everything from v1 and adds a <em>post-discharge hazard</em>. After each discharge, an unplanned readmission happens with probability</p>
+@@code python generate_raw_v2.py (docstring)
+sigmoid(READMIT_INTERCEPT + 0.45 frailty + 0.12 n_conditions + 0.06 min(LOS, 14)
+        + 0.5 [discharge hemoglobin < 12] + 0.5 [discharge sodium < 135]
+        + 0.4 [discharged to SNF] - 0.3 [discharged home with home health]
+        + 0.5 [>= 2 other admissions in the prior 365 days] + 0.3 [emergency admission])
+@@end
+<p>Every term is something a real clinician would recognise, and every term is visible to the feature pipeline, so the LACE and HOSPITAL scores and the models have genuine signal to find. With the default intercept of -4.5 the unplanned 30-day readmission rate is about 17%. The readmission day is drawn front-loaded (about a third within five days), as in real life.</p>
+<p>Both versions live side by side: v1 in <code>data/raw/</code>, v2 in <code>data/raw_v2/</code>. Setting the environment variable <code>HC_DATA_VERSION=v2</code> sends the whole platform, models, MLOps and dashboard, to the v2 data. v1 stays the default.</p>
+@@pro
+<h4>Lessons for building your own generator</h4>
+<ul>
+<li><b>Generate from causes, not from marginals.</b> Sampling each column independently to match its histogram gives you data with no correlations, which no model can learn from. A small causal story (latent frailty → conditions → utilisation → cost) gets correlations for free.</li>
+<li><b>Model the mechanism you want to predict.</b> v1's readmission target had no mechanism, so models were fitting noise. If a target matters, give it an explicit, observable data-generating process, then check a simple baseline can find it.</li>
+<li><b>Build in the mess.</b> Transfers, missing labs, mid-period enrolment and claims with $0 paid (4% here) are what make downstream code robust.</li>
+<li><b>Seed everything</b> and expose the knobs (<code>--members</code>, <code>--seed</code>, <code>--readmit-intercept</code>) on the command line.</li>
+</ul>
+@@end
+
+@@res Watch and read
+@@v Gv9_4yMHFhI | A Gentle Introduction to Machine Learning | StatQuest. Sets up the idea that models learn patterns from data, which is why the generator's patterns matter.
+@@d https://numpy.org/doc/stable/reference/random/generator.html | NumPy random Generator | Every distribution used by the generator, with parameters.
+@@d https://www.hhs.gov/hipaa/for-professionals/privacy/index.html | HIPAA Privacy Rule | Why real health data is so tightly protected in the US.
+@@end
+</div>
