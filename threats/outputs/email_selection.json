@@ -1,0 +1,175 @@
+{
+  "winner": "C=0.05 + sender context",
+  "summary": [
+    {
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 0.52,
+      "outer_benign_fpr": 0.368,
+      "outer_benign_fpr_sd": 0.156,
+      "outer_recall": 1.0
+    },
+    {
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 0.676,
+      "outer_benign_fpr": 0.167,
+      "outer_benign_fpr_sd": 0.184,
+      "outer_recall": 1.0
+    },
+    {
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.673,
+      "outer_benign_fpr": 0.133,
+      "outer_benign_fpr_sd": 0.17,
+      "outer_recall": 1.0
+    },
+    {
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.733,
+      "outer_benign_fpr": 0.064,
+      "outer_benign_fpr_sd": 0.114,
+      "outer_recall": 1.0
+    }
+  ],
+  "runs": [
+    {
+      "draw": 0,
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 0.4986536107711138,
+      "outer_benign_fpr": 0.5612728503723764,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 0,
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 0.6173806609547123,
+      "outer_benign_fpr": 0.4276686978108779,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 0,
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.6550795593635251,
+      "outer_benign_fpr": 0.3624464003610923,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 0,
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.6460220318237454,
+      "outer_benign_fpr": 0.025727826675693975,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 1,
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 1.0,
+      "outer_benign_fpr": 0.5144274120829576,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 1,
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 1.0,
+      "outer_benign_fpr": 0.2777276825969342,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 1,
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.9839664528860385,
+      "outer_benign_fpr": 0.2673579801623084,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 1,
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.993339911198816,
+      "outer_benign_fpr": 0.2673579801623084,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 2,
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 0.27662149080348497,
+      "outer_benign_fpr": 0.24877020379479972,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 2,
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 0.665053242981607,
+      "outer_benign_fpr": 0.0,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 2,
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.6936108422071636,
+      "outer_benign_fpr": 0.010775357226516749,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 2,
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.707405614714424,
+      "outer_benign_fpr": 0.007027406886858749,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 3,
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 0.3893523061825319,
+      "outer_benign_fpr": 0.26113224434996646,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 3,
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 0.47399411187438667,
+      "outer_benign_fpr": 0.12329380174535691,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 3,
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.35647693817468107,
+      "outer_benign_fpr": 0.01633475050346834,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 3,
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.5848871442590775,
+      "outer_benign_fpr": 0.01074065786529425,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 4,
+      "candidate": "previous (C=0.5, no sender context)",
+      "inner_recall_at_1pct_fpr": 0.43647087736544604,
+      "outer_benign_fpr": 0.2551942186088528,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 4,
+      "candidate": "C=0.05, no sender context",
+      "inner_recall_at_1pct_fpr": 0.6249692799213566,
+      "outer_benign_fpr": 0.006549232158988257,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 4,
+      "candidate": "C=0.5 + sender context",
+      "inner_recall_at_1pct_fpr": 0.6741214057507987,
+      "outer_benign_fpr": 0.0076784101174345075,
+      "outer_recall": 1.0
+    },
+    {
+      "draw": 4,
+      "candidate": "C=0.05 + sender context",
+      "inner_recall_at_1pct_fpr": 0.7348242811501597,
+      "outer_benign_fpr": 0.0076784101174345075,
+      "outer_recall": 1.0
+    }
+  ]
+}

@@ -1,5 +1,4 @@
 """Ranked member worklist for care managers."""
-import pandas as pd
 import streamlit as st
 
 from riskui import data, panel, scoring, theme

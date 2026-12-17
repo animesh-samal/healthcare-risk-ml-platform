@@ -1,0 +1,110 @@
+{
+  "chosen": {
+    "bucket_min": 1,
+    "z": 5.0,
+    "alpha": 0.005,
+    "min_count": 5
+  },
+  "tuning_window": "days 1-9 (train + validation)",
+  "test_window": "days 10-13",
+  "admissible_settings": 148,
+  "grid_size": 180,
+  "tuning": {
+    "detected": 6,
+    "campaigns": 8,
+    "median_minutes": 1.15
+  },
+  "test": {
+    "window_alerts": 101,
+    "false_window_alerts": 1,
+    "campaigns_detected": 6,
+    "campaigns": 7,
+    "novel_detected": 2,
+    "novel_campaigns": 2,
+    "novel_minutes_to_alert": [
+      4.5,
+      6.5
+    ]
+  },
+  "test_campaigns": [
+    {
+      "campaign_id": "C048_credential_stuffing",
+      "attack_type": "credential_stuffing",
+      "events": 1419,
+      "minutes": 21.4,
+      "detected": true,
+      "minutes_to_alert": 0.9,
+      "buckets_flagged": 21
+    },
+    {
+      "campaign_id": "C055_residential_proxy_stuffing",
+      "attack_type": "residential_proxy_stuffing",
+      "events": 1500,
+      "minutes": 179.7,
+      "detected": true,
+      "minutes_to_alert": 4.5,
+      "buckets_flagged": 12
+    },
+    {
+      "campaign_id": "C056_credential_stuffing",
+      "attack_type": "credential_stuffing",
+      "events": 3996,
+      "minutes": 43.3,
+      "detected": true,
+      "minutes_to_alert": 1.1,
+      "buckets_flagged": 41
+    },
+    {
+      "campaign_id": "C057_password_spray",
+      "attack_type": "password_spray",
+      "events": 886,
+      "minutes": 253.4,
+      "detected": false,
+      "minutes_to_alert": NaN,
+      "buckets_flagged": 0
+    },
+    {
+      "campaign_id": "C064_password_spray",
+      "attack_type": "password_spray",
+      "events": 1166,
+      "minutes": 315.2,
+      "detected": true,
+      "minutes_to_alert": 280.2,
+      "buckets_flagged": 1
+    },
+    {
+      "campaign_id": "C067_residential_proxy_stuffing",
+      "attack_type": "residential_proxy_stuffing",
+      "events": 1500,
+      "minutes": 179.8,
+      "detected": true,
+      "minutes_to_alert": 6.5,
+      "buckets_flagged": 1
+    },
+    {
+      "campaign_id": "C068_credential_stuffing",
+      "attack_type": "credential_stuffing",
+      "events": 1647,
+      "minutes": 25.1,
+      "detected": true,
+      "minutes_to_alert": 1.2,
+      "buckets_flagged": 24
+    }
+  ],
+  "previous_setting": {
+    "params": {
+      "bucket_min": 5,
+      "z": 5.0,
+      "alpha": 0.01,
+      "min_count": 10
+    },
+    "tuning_detected": 6,
+    "tuning_false_alerts": 0,
+    "test_detected": 5,
+    "test_false_alerts": 0,
+    "novel_minutes_to_alert": [
+      5.5,
+      6.5
+    ]
+  }
+}

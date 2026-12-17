@@ -9,6 +9,7 @@ export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" MLFLOW_DISABLE_AGENT_HINT=1
 $PY -m threats.generate_events --scale 5
 $PY -m threats.build_features
 $PY -m threats.train_stream_models
+$PY -m threats.tune_rate_monitor
 $PY -m threats.email_threats.generate_emails
 $PY -m threats.email_threats.train_email
 $PY -m threats.stream.detector --rate 5000 --log-mlflow          # in-process bus; add --bootstrap host:9092 for Kafka

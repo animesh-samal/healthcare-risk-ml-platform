@@ -1,0 +1,10 @@
+# Test and lint dependencies (CI installs these). Pinned loosely; tested with Python 3.11 and 3.13.
+pandas>=2.0
+numpy>=1.26
+pyarrow>=14
+scipy
+scikit-learn>=1.4
+lightgbm>=4.0
+joblib
+pytest>=8
+ruff>=0.6

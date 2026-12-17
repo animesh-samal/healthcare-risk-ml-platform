@@ -15,7 +15,7 @@ import pandas as pd
 
 from generate_raw import INDEX_DATE
 from reference import (CHARLSON, CHARLSON_HIERARCHY, ICD_TO_HCC, HCC_HIERARCHY, NYU_ED_NON_EMERGENT,
-                       LABS, VITALS, DISCHARGE_HOME, DISCHARGE_SNF)
+                       LABS, DISCHARGE_HOME, DISCHARGE_SNF)
 
 ROOT = Path(__file__).parent
 IDX = pd.Timestamp(INDEX_DATE)
@@ -127,7 +127,6 @@ def build():
     members = t["members"].set_index("member_id")
     ch = t["claims_header"]
     pre = ch[ch.service_from < IDX]
-    pre12 = pre[pre.service_from >= D12]
     dx = t["claims_dx"].merge(ch[["claim_id", "member_id", "service_from", "claim_type"]], on="claim_id")
     dx12 = dx[(dx.service_from < IDX) & (dx.service_from >= D12)]
 
