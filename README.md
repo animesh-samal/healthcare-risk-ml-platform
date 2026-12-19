@@ -99,7 +99,8 @@ GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`]
     and batch replay give identical vectors, each signature rule fires on a hand-built attack and stays quiet on benign
     traffic, the rate monitor flags spikes and does not learn a long attack as normal, alert de-duplication.
   - **Threat pipeline end to end (~20 s):** generate a smaller event stream, featurize, train, run the live detector on
-    the in-process bus and check that live scores equal offline scores, all in a temporary folder.
+    the in-process bus and check that live scores equal offline scores, all in a temporary folder. It also floods the
+    test days with fake attacks and checks that the rate monitor's tuned setting does not change.
   - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender-context features.
   - **Metrics:** the dashboard's numpy AUROC / average precision / Brier match scikit-learn; Gini and PSI behave.
   - **Dashboard:** all four pages of the live Streamlit app render from the committed v1 and v2 data with no exception
