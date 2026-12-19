@@ -25,7 +25,7 @@ def run_dir(tmp_path_factory):
                         "THREATS_ARTIFACT_DIR": str(base / "artifacts"), "THREATS_OUTPUT_DIR": str(base / "outputs"),
                         # random caseloads, so the run is the same locally and in CI (ip90 scores are not committed)
                         "THREATS_CASELOAD_SCORES": str(base / "no_scores.csv")}
-    logs = {}
+    logs = {"env": env}
     for step in STEPS:
         p = subprocess.run([sys.executable, "-W", "ignore", "-m", *step], env=env, capture_output=True, text=True,
                            timeout=600, cwd=str(base))
@@ -65,3 +65,26 @@ def test_rate_monitor_tuning_runs_and_reports_separate_windows(run_dir):
     assert r["tuning_window"].startswith("days 1-9") and r["test_window"] == "days 10-13"
     assert r["admissible_settings"] > 0
     assert all(c["campaign_id"] for c in r["test_campaigns"])
+
+
+def test_rate_monitor_choice_is_unchanged_when_the_test_window_is_rewritten(run_dir):
+    """Flood the test window with failed logins and relabel it all benign (so any alert there is false): the setting
+    chosen on days 1-9 must not move. If tuning looked at days 10-13, every setting would fail there."""
+    base, logs = run_dir
+    script = (
+        "import json, numpy as np\n"
+        "from threats import config as C\n"
+        "from threats.tune_rate_monitor import DAY_MS, choose, load\n"
+        "ts, sig, truth, t0 = load()\n"
+        "a = choose(ts, sig, truth, t0)[0]\n"
+        "test = ts >= t0 + (C.TRAIN_DAYS + C.VALID_DAYS) * DAY_MS\n"
+        "sig2 = sig.copy(); sig2[test] = np.random.default_rng(0).random(test.sum()) < 0.5\n"
+        "truth2 = truth.copy(); truth2.loc[test, 'label'] = 'benign'\n"
+        "b = choose(ts, sig2, truth2, t0)[0]\n"
+        "print('RESULT ' + json.dumps([a, b]))\n")
+    p = subprocess.run([sys.executable, "-W", "ignore", "-c", script], env=logs["env"], capture_output=True, text=True,
+                       timeout=300, cwd=str(base))
+    line = [x for x in p.stdout.splitlines() if x.startswith("RESULT ")]
+    assert p.returncode == 0 and line, p.stderr[-2000:]
+    a, b = json.loads(line[0][7:])
+    assert a == b

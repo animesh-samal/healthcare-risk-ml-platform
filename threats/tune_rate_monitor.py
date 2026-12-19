@@ -74,10 +74,9 @@ def score(alerts, bucket_ms, truth, lo_ms, hi_ms):
     return pd.DataFrame(rows), len(false), len(a)
 
 
-def main():
-    ts, sig, truth, t0 = load()
+def choose(ts, sig, truth, t0):
+    """Grid search on days 1-9 only. Returns (chosen params, best row, full grid, admissible rows)."""
     tune_hi = t0 + (C.TRAIN_DAYS + C.VALID_DAYS) * DAY_MS
-    test_lo, test_hi = tune_hi, t0 + C.N_DAYS * DAY_MS
     rows = []
     for bm, z, al, mc in itertools.product(*GRID.values()):
         p = dict(bucket_min=bm, z=z, alpha=al, min_count=mc)
@@ -89,6 +88,14 @@ def main():
     ok = grid[grid.false_alerts == 0].sort_values(["detected", "median_minutes", "z"], ascending=[False, True, False])
     best = ok.iloc[0]
     chosen = dict(bucket_min=int(best.bucket_min), z=float(best.z), alpha=float(best.alpha), min_count=int(best.min_count))
+    return chosen, best, grid, ok
+
+
+def main():
+    ts, sig, truth, t0 = load()
+    tune_hi = t0 + (C.TRAIN_DAYS + C.VALID_DAYS) * DAY_MS
+    test_lo, test_hi = tune_hi, t0 + C.N_DAYS * DAY_MS
+    chosen, best, grid, ok = choose(ts, sig, truth, t0)
     print(f"tuning: {len(grid)} settings, {len(ok)} with no false alerts on days 1-9; chosen {chosen}: "
           f"{int(best.detected)}/{int(best.campaigns)} campaigns, median {best.median_minutes} min")
 
