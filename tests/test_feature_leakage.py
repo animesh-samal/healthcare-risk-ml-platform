@@ -101,3 +101,14 @@ def test_published_feature_table_is_up_to_date():
     saved = pd.read_csv(ROOT / "data" / "features" / "member_features.csv", index_col="member_id")
     num = fresh.select_dtypes("number").columns
     pd.testing.assert_frame_equal(fresh[num].astype(float), saved[num].astype(float), check_exact=False, rtol=1e-6)
+
+
+def test_open_stay_does_not_borrow_an_older_discharge_status(full_tables):
+    """M0000881 was discharged home in 2025 and is still in hospital on 2026-07-01. groupby().last() used to fill the
+    open stay's missing discharge status from the 2025 stay; the index stay has no discharge yet."""
+    import build_features as bf
+    f = cohort.features_at(full_tables, "2026-07-01", member_ids=["M0000881"]).iloc[0]
+    assert f.last_discharge_to_home == 0 and f.last_discharge_to_snf == 0
+    assert f.days_since_last_ip_discharge == 0
+    published, _ = bf.build(_bf_tables(full_tables), write=False)
+    assert published.loc["M0000881", "last_discharge_to_home"] == 0

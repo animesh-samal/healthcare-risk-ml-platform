@@ -71,6 +71,11 @@ One run per target × model, tagged `target`, `model`, `role` (baseline / champi
   a v2 should use a separate calibration fold or cross-fitting).
 - Because the generator is driven by one hidden frailty variable, GBMs only modestly beat linear baselines,
   and the FT-Transformer is not expected to win; the code is there so the comparison is real on real data.
+- **Outputs predate one cohort fix.** `cohort.py` used `groupby().last()` to find each member's most recent stay, which
+  filled a still-open stay's missing discharge status from an older stay (49 of ~54,000 snapshot rows). It now uses
+  `tail(1)`. Retraining the GBMs and baselines before and after the fix in the same environment: 90-day admission
+  AUROC 0.7556 → 0.7558 and AUPRC 0.249 → 0.246; readmission, ED and cost metrics are identical. The committed
+  `output/` was not regenerated, because a rerun on newer library versions also shifts ED metrics by about 0.001.
 
 ## Data v2 (readmission effect)
 

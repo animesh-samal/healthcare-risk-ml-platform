@@ -91,8 +91,9 @@ GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`]
 
 - `ruff` lint, and `pytest` on Python 3.11 and 3.13 (`pip install -r requirements-dev.txt && pytest`, about 6 s):
   - **Leakage:** features as of an index date are recomputed after deleting, or scrambling, every claim, lab and vital
-    dated on or after it. Any difference fails the test. (Removing the open-stay cap or the discharge-lab date filter in
-    `models/cohort.py` makes these tests fail.)
+    dated on or after it, for both the model cohorts (`models/cohort.py`, three index dates) and the published table
+    (`build_features.py`, all 5,000 members). Any difference fails the test; removing the open-stay cap makes them fail.
+    A further test checks that `data/features/` is exactly what `build_features.py` produces today.
   - **Threat detector:** sliding windows expire correctly, a row's features never depend on later events, streaming
     and batch replay give identical vectors, each signature rule fires on a hand-built attack and stays quiet on benign
     traffic, the rate monitor flags spikes and does not learn a long attack as normal, alert de-duplication.
