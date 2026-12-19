@@ -13,6 +13,7 @@ from conftest import ROOT
 STEPS = [["threats.generate_events", "--scale", "0.5", "--seed", "1"],   # seed 1: every known attack type in days 1-7
          ["threats.build_features"],
          ["threats.train_stream_models", "--no-mlflow"],
+         ["threats.tune_rate_monitor"],
          ["threats.stream.detector", "--rate", "0", "--limit", "20000"],
          ["threats.check_parity"]]
 
@@ -56,3 +57,11 @@ def test_live_detector_processed_every_event(run_dir):
     base, _ = run_dir
     run = json.loads((base / "outputs" / "stream_run_inproc_0eps.json").read_text())
     assert run["events"] == 20_000 and run["alerts"] > 0
+
+
+def test_rate_monitor_tuning_runs_and_reports_separate_windows(run_dir):
+    base, _ = run_dir
+    r = json.loads((base / "outputs" / "rate_monitor_eval.json").read_text())
+    assert r["tuning_window"].startswith("days 1-9") and r["test_window"] == "days 10-13"
+    assert r["admissible_settings"] > 0
+    assert all(c["campaign_id"] for c in r["test_campaigns"])
