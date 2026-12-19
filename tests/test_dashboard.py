@@ -10,9 +10,12 @@ APP = str(ROOT / "ui" / "app.py")
 PAGES = ["views/worklist.py", "views/member.py", "views/cohorts.py", "views/performance.py"]
 
 
+@pytest.mark.parametrize("version", ["v1", "v2"])
 @pytest.mark.parametrize("page", PAGES)
-def test_page_renders_without_error(page):
+def test_page_renders_without_error(page, version):
+    """Both data versions offered in the sidebar (v1 default, v2 realistic readmission)."""
     at = st_testing.AppTest.from_file(APP, default_timeout=120)
+    at.session_state["data_version"] = version
     at.run()
     if page != PAGES[0]:
         at.switch_page(page).run()

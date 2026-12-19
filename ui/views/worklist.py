@@ -95,7 +95,7 @@ order = list(cols)
 order.remove(T.score_col)
 order.insert(order.index(f"{rank_by}_tier") + 1, T.score_col)
 
-event = st.dataframe(f[order], column_config=cols, hide_index=True, use_container_width=True, height=560,
+event = st.dataframe(f[order], column_config=cols, hide_index=True, width="stretch", height=560,
                      on_select="rerun", selection_mode="single-row", key=f"wl_{rank_by}")
 st.download_button("Download list (CSV)", f[order].to_csv(index=False), "worklist.csv", "text/csv",
                    icon=":material/download:")
