@@ -43,7 +43,7 @@ with a:
                     customdata=mix[tier], hovertemplate=f"{tier}: %{{x:.1%}} (%{{customdata}} members)<extra>%{{y}}</extra>")
     fig.update_layout(barmode="stack", height=320, xaxis_tickformat=".0%", title="Share of members in elevated tiers, by plan",
                       legend_traceorder="normal")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 with b:
     if cost_t:
         s = np.sort(d[cost_t.score_col].to_numpy())[::-1]
@@ -58,7 +58,7 @@ with b:
         fig.update_layout(height=300, xaxis_tickformat=".0%", yaxis_tickformat=".0%",
                           xaxis_title="Members, highest predicted cost first", yaxis_title="Share of predicted cost",
                           title="Predicted cost concentration")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
 # ---------------------------------------------------------------- condition prevalence
 a, b = st.columns(2, gap="large")
@@ -75,7 +75,7 @@ with a:
                     hovertemplate=f"{col}: %{{x:.1%}}<extra>%{{y}}</extra>")
     fig.update_layout(barmode="group", height=380, xaxis_tickformat=".0%", bargap=0.3, bargroupgap=0.1,
                       title="Condition prevalence: high-risk vs everyone else", legend_traceorder="reversed")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 with b:
     g = st.segmented_control("Group by", ["ethnicity", "gender", "age band"], default="age band") or "age band"
     dd = d.assign(**{"age band": pd.cut(d["age"], [0, 44, 64, 74, 84, 200],
@@ -85,7 +85,7 @@ with b:
                            marker=dict(color=theme.SERIES[0], cornerradius=4),
                            hovertemplate="%{x}: %{y:.1%} mean risk (%{customdata} members)<extra></extra>"))
     fig.update_layout(height=380, yaxis_tickformat=".0%", title=f"Mean {T.label.lower()} risk by {g}")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 # ---------------------------------------------------------------- risk vs cost scatter
 if cost_t:
@@ -102,4 +102,4 @@ if cost_t:
     fig.update_layout(height=420, xaxis_tickformat=".0%", yaxis_type="log", yaxis_tickvals=[300, 1000, 3000, 10000, 30000, 100000, 300000],
                       yaxis_ticktext=["$300", "$1k", "$3k", "$10k", "$30k", "$100k", "$300k"],
                       xaxis_title=T.label + " risk", yaxis_title=f"Predicted {cost_t.label.lower()} (log scale)")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")

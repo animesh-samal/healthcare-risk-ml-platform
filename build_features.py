@@ -1,6 +1,7 @@
 """Derive the member-level feature table (one row per member as of INDEX_DATE) from raw tables.
 
-Every feature uses only data with service date < INDEX_DATE (no leakage).
+Every feature uses only data dated before INDEX_DATE (no leakage): a stay still open on the index date is capped at it
+and has no discharge status, and discharge labs must also be dated before it (tests/test_feature_leakage.py).
 Outcome labels use the 90 days on/after INDEX_DATE and are written to a separate file.
 
 Outputs (data/features/):
@@ -15,7 +16,7 @@ import pandas as pd
 
 from generate_raw import INDEX_DATE
 from reference import (CHARLSON, CHARLSON_HIERARCHY, ICD_TO_HCC, HCC_HIERARCHY, NYU_ED_NON_EMERGENT,
-                       LABS, VITALS, DISCHARGE_HOME, DISCHARGE_SNF)
+                       LABS, DISCHARGE_HOME, DISCHARGE_SNF)
 
 ROOT = Path(__file__).parent
 IDX = pd.Timestamp(INDEX_DATE)
@@ -122,12 +123,16 @@ def bucket(x, edges, scores):
     return np.select([x <= e for e in edges], scores[:-1], scores[-1])
 
 
-def build():
-    t = load()
+def build(t=None, write=True):
+    """Features and labels as of INDEX_DATE. `t` defaults to the raw tables on disk; write=False skips the files."""
+    t = load() if t is None else t
     members = t["members"].set_index("member_id")
     ch = t["claims_header"]
-    pre = ch[ch.service_from < IDX]
-    pre12 = pre[pre.service_from >= D12]
+    pre = ch[ch.service_from < IDX].copy()
+    # A stay still open on the index date: count only the days before it, and its discharge is not known yet.
+    open_stay = pre.service_to >= IDX
+    pre.loc[open_stay, "service_to"] = IDX
+    pre.loc[open_stay, "discharge_status"] = np.nan
     dx = t["claims_dx"].merge(ch[["claim_id", "member_id", "service_from", "claim_type"]], on="claim_id")
     dx12 = dx[(dx.service_from < IDX) & (dx.service_from >= D12)]
 
@@ -169,7 +174,9 @@ def build():
     for label, since in (("6mo", D6), ("12mo", D12)):
         f = f.join(ep[ep.start >= since].groupby("member_id").size().rename(f"ip_episodes_{label}"))
     ep12 = ep[ep.start >= D12]
-    idx_ep = ep12.sort_values("start").groupby("member_id").last()
+    # tail(1), not last(): last() takes each column's last non-null value, so a still-open stay (no discharge status)
+    # would borrow the discharge status of an earlier stay.
+    idx_ep = ep12.sort_values("start", kind="stable").groupby("member_id").tail(1).set_index("member_id")
     # 0 = still inpatient on the index date
     f["days_since_last_ip_discharge"] = (IDX - ep.groupby("member_id").end.max()).dt.days.clip(lower=0)
     f["ip_episode_los_12mo"] = idx_ep.los
@@ -209,11 +216,11 @@ def build():
 
     # --- HOSPITAL score, measured at the index discharge ---
     has_idx = f.index.isin(idx_ep.index)
-    labs = t["labs"]
+    labs = t["labs"][t["labs"].result_date < IDX]      # no post-index discharge labs
     def discharge_lab(name):
         l = labs[labs.lab_name == name].merge(idx_ep[["end"]], left_on="member_id", right_index=True)
         l = l[(l.result_date <= l.end) & (l.result_date >= l.end - timedelta(days=7))]
-        return l.sort_values("result_date").groupby("member_id").value.last().reindex(f.index)
+        return l.sort_values("result_date", kind="stable").groupby("member_id").value.last().reindex(f.index)
     idx_dx = dx[dx.dx_seq == 1].set_index("claim_id").icd10
     f["h_score"] = (discharge_lab("hemoglobin") < 12).astype(int)
     f["o_score"] = np.where(idx_ep.first_claim.map(idx_dx).reindex(f.index).str.startswith("C", na=False), 2, 0)
@@ -238,9 +245,11 @@ def build():
     labels["ed_visit_next_90d"] = post[post.claim_type == "ED"].groupby("member_id").size().reindex(f.index).fillna(0).gt(0).astype(int)
     labels["total_paid_next_90d"] = post.groupby("member_id").paid_amt.sum().reindex(f.index).fillna(0).round(2)
 
+    f.index.name = labels.index.name = "member_id"
+    if not write:
+        return f, labels
     out = ROOT / "data" / "features"
     out.mkdir(parents=True, exist_ok=True)
-    f.index.name = labels.index.name = "member_id"
     f.to_csv(out / "member_features.csv")
     f.to_parquet(out / "member_features.parquet")
     labels.to_csv(out / "labels.csv")

@@ -9,13 +9,16 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion
 from sklearn.preprocessing import StandardScaler
 
-from threats.email_threats.features import STRUCT, structured, text_of
+from threats.email_threats.features import CONTEXT, STRUCT, structured, text_of
 
 
 class EmailModel:
     """Picklable model: text vectorizers + scaler + logistic regression, with a malicious threshold and explanations."""
 
-    def __init__(self, C_reg=0.5, struct_weight=3.0):
+    # Champion: C_reg=0.5 without sender context. EmailModel(C_reg=0.05, use_context=True) is the experiment in
+    # threats/email_threats/select_config.py: far fewer false positives on unseen legitimate mail, but it trusts
+    # authenticated partners and so misses polished vendor-compromise email. Kept off by choice (see threats/README.md).
+    def __init__(self, C_reg=0.5, struct_weight=3.0, use_context=False):
         self.text = FeatureUnion([
             ("word", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=40000, sublinear_tf=True)),
             ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=60000, sublinear_tf=True))])
@@ -23,10 +26,11 @@ class EmailModel:
         self.clf = LogisticRegression(C=C_reg, max_iter=3000, class_weight="balanced")
         self.threshold = 0.5
         self.struct_weight = struct_weight
+        self.struct_cols = STRUCT if use_context else [c for c in STRUCT if c not in CONTEXT]
 
     def _X(self, df, fit=False):
         T = self.text.fit_transform(text_of(df)) if fit else self.text.transform(text_of(df))
-        S = structured(df).to_numpy()
+        S = structured(df)[self.struct_cols].to_numpy()
         S = self.scaler.fit_transform(S) if fit else self.scaler.transform(S)
         return sparse.hstack([T, sparse.csr_matrix(S * self.struct_weight)]).tocsr()
 
@@ -54,6 +58,6 @@ class EmailModel:
         X = self._X(df_row)
         k = list(self.clf.classes_).index(self.predict(df_row)[0])
         contrib = X.multiply(self.clf.coef_[k]).toarray()[0]
-        names = list(self.text.get_feature_names_out()) + [f"hdr:{s}" for s in STRUCT]
+        names = list(self.text.get_feature_names_out()) + [f"hdr:{s}" for s in self.struct_cols]
         idx = np.argsort(contrib)[::-1][:top]
         return [(names[i], round(float(contrib[i]), 3)) for i in idx if contrib[i] > 0]

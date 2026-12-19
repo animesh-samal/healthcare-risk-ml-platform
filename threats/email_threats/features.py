@@ -27,6 +27,13 @@ STRUCT = ["spf_fail", "dkim_missing", "dmarc_fail", "from_freemail", "from_trust
           "display_has_org_word", "n_urls", "url_ip_literal", "url_shortener", "url_punycode", "url_off_domain",
           "attach_risk", "attach_image_only", "n_urgency", "n_payment", "n_creds", "has_phone", "phone_no_url",
           "device_code_lure", "body_len_log", "short_body_with_attachment"]
+# Sender context (experimental, used only with EmailModel(use_context=True)): the same topic words ("update your EFT",
+# "reset your password") are routine from an established, authenticated partner and suspicious from anyone else.
+# Without them the champion learned "payment words mean BEC" and flags unseen legitimate families.
+CONTEXT_TOPICS = ["n_payment", "n_creds", "n_urgency", "has_phone", "attach_risk", "url_off_domain"]
+CONTEXT = ["established_sender"] + [f"{c}_x_unestablished" for c in CONTEXT_TOPICS]
+BASE_STRUCT = list(STRUCT)                     # what the champion and the LightGBM challenger use
+STRUCT = STRUCT + CONTEXT
 
 
 def _lev(a: str, b: str) -> int:
@@ -86,6 +93,11 @@ def structured(df: pd.DataFrame) -> pd.DataFrame:
     f["device_code_lure"] = text.str.contains(DEVICE_CODE, regex=True).astype(int)
     f["body_len_log"] = np.log1p(df.body.str.len())
     f["short_body_with_attachment"] = ((df.body.str.len() < 80) & (att.str.len() > 0)).astype(int)
+    # established = exact trusted partner domain, SPF/DKIM/DMARC pass, no reply-to or return-path mismatch, not new
+    f["established_sender"] = ((f.spf_fail == 0) & (f.dkim_missing == 0) & (f.dmarc_fail == 0) & (f.reply_to_mismatch == 0)
+                               & (f.return_path_mismatch == 0) & (f.new_domain == 0) & (f.lookalike_dist == 0)).astype(int)
+    for c in CONTEXT_TOPICS:
+        f[f"{c}_x_unestablished"] = f[c] * (1 - f.established_sender)
     return f[STRUCT].astype(float)
 
 

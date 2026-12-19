@@ -4,7 +4,7 @@
 ../build_features.py as of an arbitrary index date, with three changes:
   1. Stays are capped at the index date: an inpatient claim still open on the index date only counts
      the days before it, has no discharge status yet, and discharge labs must be dated before the index
-     (build_features.py let 8 stays spanning 2026-07-01 use post-index LOS and labs).
+     (build_features.py now applies the same cap; before, 8 stays spanning 2026-07-01 used post-index LOS and labs).
   2. `months_enrolled` (index - enrollment effective date) and `plan_type` are added, and members not yet
      enrolled on the index date are dropped.
   3. Everything is parameterised by the index date, so it can be run for many dates.
@@ -159,7 +159,8 @@ def features_at(t, idx, member_ids=None):
     ep = ip_episodes(ip)
     for label, since in (("6mo", d6), ("12mo", d12)):
         f = f.join(ep[ep.start >= since].groupby("member_id").size().rename(f"ip_episodes_{label}"))
-    idx_ep = ep[ep.start >= d12].sort_values("start").groupby("member_id").last()
+    # tail(1), not last(): last() fills a still-open stay's missing discharge status from an earlier stay
+    idx_ep = ep[ep.start >= d12].sort_values("start", kind="stable").groupby("member_id").tail(1).set_index("member_id")
     f["days_since_last_ip_discharge"] = (idx - ep.groupby("member_id").end.max()).dt.days.clip(lower=0)
     f["ip_episode_los_12mo"] = idx_ep.los
     f["last_discharge_to_home"] = idx_ep.discharge_status.isin(DISCHARGE_HOME).astype(int)

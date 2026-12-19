@@ -19,7 +19,7 @@ layer (`mlops/config.py`: same store, same champion/challenger aliases).
               │                     snooping, bulk export, shared bank account, many providers on one IP)
               ├─ LightGBM           6-class attack classifier          (MLflow: threat_event_classifier)
               ├─ Isolation Forest   unsupervised anomaly score         (MLflow: threat_event_anomaly_iforest)
-              └─ RateMonitor        EWMA z-score on failed logins to non-existent usernames, 5-min buckets
+              └─ RateMonitor        EWMA z-score on failed logins to non-existent usernames, 1-min buckets
             ─► 15-min de-dup per (type, entity) ─► topic "threat-alerts" + outputs/alerts.jsonl
 
  email_threats/generate_emails.py ─► features.py (headers, lookalike domains, URLs, attachments, lexicons) + TF-IDF
@@ -45,6 +45,8 @@ Individual steps (run from `healthcare_mock_data/`, or set `PYTHONPATH` to it):
 | `python -m threats.stream.detector --bootstrap localhost:9092` + `python -m threats.stream.producer --bootstrap localhost:9092 --rate 5000` | The same over real Kafka |
 | `python -m threats.stream.detector --model-source mlflow` | Loads the `champion` models from the MLflow registry |
 | `python -m threats.check_parity` | Asserts live stream scores equal offline scores (no train/serve skew) |
+| `python -m threats.tune_rate_monitor` | Tunes the RateMonitor on days 1-9, measures it once on days 10-13 (~10 s) |
+| `python -m threats.email_threats.select_config` | Compares email model settings by leave-family-out CV on training families (~15 min) |
 | `python -m threats.email_threats.train_email` | Email model: 3 evaluation regimes, registers in MLflow |
 | `python -m threats.email_threats.score_email --json '{...}'` | Verdict, probability and top reasons for one email |
 
@@ -92,9 +94,16 @@ Recall by attack type (combined): account takeover 1.00, credential stuffing 1.0
 insider snooping 0.90, **residential-proxy stuffing (never trained on) 0.51**.
 
 **Campaign level:** 26 of 26 test campaigns raised an alert. Median time to first alert is under 1 minute for every type
-(insider snooping: max 30 s, i.e. after a few record opens). The RateMonitor flagged both novel residential-proxy campaigns
-about 6 minutes after they started and every 5-minute bucket of their 3 hours, plus 21 buckets of ordinary stuffing,
-with no window alerts on benign traffic.
+(insider snooping: max 30 s, i.e. after a few record opens).
+
+**RateMonitor, tuned without the test window** (`python -m threats.tune_rate_monitor`, report in
+`outputs/rate_monitor_eval.md`): a 180-setting grid was searched on days 1-9 only. Admissible settings raise no alert on
+any bucket without attack traffic; among those, the most campaigns flagged and then the fastest first alert win. Chosen:
+1-minute buckets, z = 5, EWMA alpha 0.005, at least 5 failures (6 of 8 tuning campaigns: all 5 stuffing campaigns and 1 of 3
+password sprays, which are slow enough to blend in; rule R2 covers sprays). Measured once on days 10-13: both novel residential-proxy campaigns were
+flagged, **4.5 and 6.5 minutes** after they started, along with all 3 ordinary stuffing campaigns and 1 of 2 sprays.
+1 of 101 window alerts fell on a bucket with no attack traffic. (The earlier hand-picked setting had been chosen while
+looking at the test window; on the same test it flags 5 of 7 campaigns.)
 
 **Analyst view** (after 15-minute de-dup): 2,267 alerts in 4 days, 81% true, about 105 false alerts a day. 85% of the
 false alerts come from the classifier, the rest from R3/R4 (a member's real login right after an attacker's from another
@@ -118,19 +127,40 @@ Parity: live stream scores equal offline scores on all 229,723 events (max diffe
 | Whole template families held out, mean of 5 draws | 1.00 | **0.37 (sd 0.16)** | 0.78 |
 | Novel attacks never trained on: quishing / device-code / polished VEC | 1.00 / 1.00 / 1.00 | 0.010 | |
 
+**Experiment: sender-context model (not the champion).** Most of the 0.37 comes from two causes: the model learned that
+payment and password words mean an attack, so whole families of new legitimate mail (EFT confirmations, claim status
+notices) are flagged, and a threshold set on templates it had already seen is far too low (0.005). Adding
+**sender-context features** (topic words multiplied by "not an established, authenticated partner") and stronger
+regularisation (C 0.5 → 0.05) was chosen by leave-family-out cross-validation inside the training families
+(`python -m threats.email_threats.select_config`, report in `outputs/email_selection.md`; the held-out families were not
+used to choose). On the same held-out families it measures:
+
+| Model | Family-held-out benign FPR | Family-held-out recall | Novel: quishing / device-code / polished VEC |
+|---|---|---|---|
+| Champion (C=0.5, no sender context) | 0.37 (sd 0.16) | 1.00 | 1.00 / 1.00 / 1.00 |
+| Experiment (C=0.05 + sender context) | **0.064 (sd 0.11)** | 1.00 | 1.00 / 0.53 / **0.00** |
+
+The experiment is not shipped. It trusts authenticated partners, so polished vendor-compromise (VEC) emails sent from a
+real partner's mailbox pass (0 of 150), and novel-attack recall falls from 1.00 to 0.51. Missing an attack costs more
+than an extra analyst review, so the champion keeps its higher false-positive rate. A production setup would pair the
+lower-noise model with out-of-band verification of every payment change, which is how VEC is stopped in practice
+(see `email_threats/RESEARCH.md`). Train it with `EmailModel(C_reg=0.05, use_context=True)`.
+
 ## Honest limits
 
 1. **Synthetic separability.** One generator wrote both the attacks and the features that look for them, so known attack
    types are easy (event AUPRC 0.98, campaign recall 26/26). Real traffic is messier. The useful findings are the relative
    ones: rules are precise but miss half the events; the classifier generalises only partly to a new variant (0.51); a
    population-level rate monitor catches what per-entity features cannot; email models break on *new legitimate* mail.
-2. **RateMonitor tuning looked at the test window** (the novel attack exists only there). Its numbers are optimistic.
+2. **The RateMonitor's test result rests on two campaigns.** It was tuned on days 1-9 only, but the novel variant has just
+   2 campaigns in the test window, so "2 of 2" says little about the detection rate on a new distributed attack.
 3. **Kafka is untested here.** Latency is measured on the in-process bus. Kafka adds network and batching (`linger_ms=5`,
    `fetch_max_wait_ms=20`), so expect higher numbers.
 4. **Isolation Forest is a weak backstop at this alert budget** (recall 0.06). Its AUPRC (0.96) shows that the ranking is
    good; it is kept to surface oddities, not as a primary detector.
 5. **Email novel-attack recall is optimistic.** The synthetic quishing, device-code and VEC emails still carry header or
-   lexical tells. Real polished VEC from a compromised vendor would not. See `email_threats/RESEARCH.md`.
+   lexical tells. Real polished VEC from a compromised vendor would not; the sender-context experiment above shows what
+   happens once the model learns to trust authenticated senders. See `email_threats/RESEARCH.md`.
 6. **Thresholds and the classifier's threshold are stored in `artifacts/stream_models.joblib`.** `--model-source mlflow`
    takes the models from the registry but the thresholds from that file.
 
@@ -150,8 +180,9 @@ parallelises freely. Featurizer state would be checkpointed instead of rebuilt b
 | `features.py` | `StreamFeaturizer`: 34 sliding-window features, one code path for training and serving |
 | `rules.py` | 8 signature rules (vectorised) |
 | `detection.py` | `Detector` (rules + classifier + Isolation Forest), `AlertDeduper`, `RateMonitor` |
+| `tune_rate_monitor.py` | Grid search for the RateMonitor on days 1-9, one measurement on days 10-13 |
 | `train_stream_models.py`, `evaluate.py` | Training, thresholds, event/campaign/alert-level evaluation, MLflow |
 | `stream/transport.py`, `producer.py`, `detector.py` | Kafka / in-process transport, replay producer, real-time detector |
 | `check_parity.py` | Live-vs-offline score check |
-| `email_threats/` | Email corpus generator, features, model, training/evaluation, scoring CLI, `RESEARCH.md` |
+| `email_threats/` | Email corpus generator, features, model, training/evaluation, config selection (`select_config.py`), scoring CLI, `RESEARCH.md` |
 | `outputs/` | Evaluation reports, stream run metrics, `alerts.jsonl` |

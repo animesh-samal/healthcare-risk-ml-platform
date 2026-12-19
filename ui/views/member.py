@@ -73,7 +73,7 @@ with left:
         fig.update_layout(height=320, xaxis_title="Contribution to risk (model link scale)",
                           title=dict(text="Red raises this member's risk above average, blue lowers it",
                                      font=dict(size=13, color=theme.INK2), x=0, xanchor="left"))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
 with right:
     st.subheader("Conditions")
@@ -113,7 +113,7 @@ else:
                         hovertemplate=f"{ct} %{{x|%b %Y}}: $%{{y:,.0f}}<extra></extra>")
     fig.update_layout(barmode="stack", height=280, yaxis_title="Paid ($)", yaxis_tickprefix="$",
                       title="Paid amount by month and setting")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     enc = mc[mc["claim_type"].isin(["IP", "ED"])].sort_values("service_from", ascending=False)
     if len(enc):
@@ -122,7 +122,7 @@ else:
         st.markdown("**Inpatient and ED encounters**")
         st.dataframe(enc[["service_from", "service_to", "claim_type", "los_days", "primary_dx", "discharge",
                           "facility_id", "rendering_provider_id", "paid_amt"]],
-                     hide_index=True, use_container_width=True, height=min(38 * (len(enc) + 1), 300),
+                     hide_index=True, width="stretch", height=min(38 * (len(enc) + 1), 300),
                      column_config={"service_from": st.column_config.DateColumn("From"),
                                     "service_to": st.column_config.DateColumn("To"),
                                     "claim_type": "Type", "los_days": "LOS (days)", "primary_dx": "Primary dx",
@@ -148,7 +148,7 @@ with lc:
                 rows.append({"Lab": name.upper() if len(name) <= 4 else name.capitalize(), "Latest": v, "Unit": unit,
                              "Date": latest.loc[name, "result_date"].date(), "Abnormal if": rule,
                              "Flag": "⚠ Abnormal" if abn else "Normal"})
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         names = [n for n in data.LABS if n in ml["lab_name"].unique()]
         pick = st.selectbox("Trend", names, format_func=lambda n: n.upper() if len(n) <= 4 else n.capitalize())
         tr = ml[ml["lab_name"] == pick]
@@ -161,7 +161,7 @@ with lc:
                 fig.add_hline(y=thr, line=dict(color=theme.CRITICAL, dash="dot", width=1),
                               annotation_text=f"threshold {thr}", annotation_font_color=theme.INK2)
         fig.update_layout(height=240, yaxis_title=unit, title=f"{pick.capitalize()} over time")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 with vc:
     vit = data.load_vitals()
     mv = vit[vit["member_id"] == mid].sort_values("obs_date").groupby("vital_name").tail(1)
@@ -169,9 +169,9 @@ with vc:
         st.caption("No vitals on record.")
     else:
         mv = mv.assign(vital=mv["vital_name"].str.replace("_", " ").str.capitalize())
-        st.dataframe(mv[["vital", "value", "obs_date"]], hide_index=True, use_container_width=True,
+        st.dataframe(mv[["vital", "value", "obs_date"]], hide_index=True, width="stretch",
                      column_config={"vital": "Vital", "value": "Latest", "obs_date": st.column_config.DateColumn("Date")})
 
 with st.expander("All features for this member"):
     feats = m.drop(labels=[c for c in m.index if c.endswith(("_pctile", "_tier"))]).to_frame("value")
-    st.dataframe(feats.astype(str), use_container_width=True, height=400)
+    st.dataframe(feats.astype(str), width="stretch", height=400)

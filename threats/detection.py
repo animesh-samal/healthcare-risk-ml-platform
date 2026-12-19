@@ -78,16 +78,20 @@ class RateMonitor:
     real members mistype passwords, not usernames). Keeps an exponentially weighted mean/variance of the count (EWMA).
     A bucket alerts when its count is >= `min_count` and more than `z` standard deviations above the running mean.
     Anomalous buckets are not folded into the baseline, so a long attack does not teach the monitor that it is normal.
-    NOTE: z=5 / 5-minute buckets came from a small sweep that looked at the whole 14 days, test window included,
-    because the novel attack only exists there. Treat this monitor's test numbers as optimistic.
+    Defaults come from threats/tune_rate_monitor.py: a grid search on the train + validation days only (no alert on
+    any bucket without attack traffic, then most campaigns flagged, then fastest). The test window was not used.
     """
 
-    def __init__(self, bucket_ms=300_000, alpha=0.01, z=5.0, min_count=10, warmup=100):
+    def __init__(self, bucket_ms=60_000, alpha=0.005, z=5.0, min_count=5, warmup=100):
         self.bucket_ms, self.alpha, self.z, self.min_count, self.warmup = bucket_ms, alpha, z, min_count, warmup
         self.cur, self.n, self.mean, self.var, self.seen = None, 0, 0.0, 1.0, 0
 
     def _close(self, bucket):
-        x = self.n
+        return self.observe(bucket, self.n)
+
+    def observe(self, bucket: int, x: int):
+        """Close one bucket with count `x`; returns a window alert dict or None. `update` calls this for every bucket,
+        empty ones included; offline replays can call it directly with pre-aggregated counts."""
         sd = max(self.var ** 0.5, 1.0)
         zscore = (x - self.mean) / sd
         alert = self.seen >= self.warmup and x >= self.min_count and zscore >= self.z

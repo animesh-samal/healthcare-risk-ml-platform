@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from reference import CHARLSON, ICD_TO_HCC, NYU_ED_NON_EMERGENT, GENERIC_OP_DX, LABS, VITALS
+from reference import CHARLSON, ICD_TO_HCC, NYU_ED_NON_EMERGENT, GENERIC_OP_DX, LABS
 
 DATA_START = date(2024, 7, 1)
 INDEX_DATE = date(2026, 7, 1)      # prediction ("as-of") date
