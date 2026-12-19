@@ -99,7 +99,10 @@ GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`]
     traffic, the rate monitor flags spikes and does not learn a long attack as normal, alert de-duplication.
   - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender-context features.
   - **Metrics:** the dashboard's numpy AUROC / average precision / Brier match scikit-learn; Gini and PSI behave.
-  - **Dashboard:** all four pages of the live Streamlit app render from the committed data with no exception
+  - **MLOps registry (separate job, needs MLflow):** in a throwaway MLflow store, train a champion and a challenger,
+    run the gated promotion, force a promotion and roll back, checking that the `champion` / `challenger` /
+    `previous_champion` aliases move as documented.
+  - **Dashboard:** all four pages of the live Streamlit app render from the committed v1 and v2 data with no exception
     (Streamlit `AppTest`), so a push to main cannot silently break the public demo.
 - The Databricks PySpark feature code is checked against the pandas feature table on local Spark
   (`databricks/tests/test_parity.py`: 101 of 101 columns match on 5,000 members).

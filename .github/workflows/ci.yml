@@ -46,3 +46,19 @@ jobs:
       - run: pip install "pyspark>=4.0" pandas pyarrow numpy
       - name: Databricks gold features (local Spark) vs pandas feature table
         run: python databricks/tests/test_parity.py
+
+  mlops-registry:
+    name: MLflow registry flow (train, gated promote, rollback)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt -r mlops/requirements.txt
+      - name: Champion / challenger / rollback in a throwaway MLflow store
+        env:
+          MLFLOW_ENABLE_TELEMETRY: "false"
+          DO_NOT_TRACK: "true"
+        run: pytest tests/test_mlops_registry.py -v
