@@ -101,7 +101,7 @@ def load_entities(b: Builder):
     prov_members = claims.groupby("rendering_provider_id")["member_id"].apply(lambda s: sorted(set(s))).to_dict()
     providers = sorted(prov_members)
     # caseloads: high/medium tier members from the platform's ip90 scores, else a random 20%
-    scores = C.PROJECT_ROOT / "mlops" / "outputs" / "scores" / "ip90_latest.csv"
+    scores = C.CASELOAD_SCORES_PATH
     if scores.exists():
         s = pd.read_csv(scores, usecols=["member_id", "risk_tier"])
         managed = s.loc[s.risk_tier.isin(["high", "medium"]), "member_id"].tolist()

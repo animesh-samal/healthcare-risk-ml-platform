@@ -10,7 +10,7 @@ import pytest
 
 from conftest import ROOT
 
-STEPS = [["threats.generate_events", "--scale", "0.5"],
+STEPS = [["threats.generate_events", "--scale", "0.5", "--seed", "1"],   # seed 1: every known attack type in days 1-7
          ["threats.build_features"],
          ["threats.train_stream_models", "--no-mlflow"],
          ["threats.stream.detector", "--rate", "0", "--limit", "20000"],
@@ -21,7 +21,9 @@ STEPS = [["threats.generate_events", "--scale", "0.5"],
 def run_dir(tmp_path_factory):
     base = tmp_path_factory.mktemp("threats")
     env = os.environ | {"PYTHONPATH": str(ROOT), "THREATS_DATA_DIR": str(base / "data"),
-                        "THREATS_ARTIFACT_DIR": str(base / "artifacts"), "THREATS_OUTPUT_DIR": str(base / "outputs")}
+                        "THREATS_ARTIFACT_DIR": str(base / "artifacts"), "THREATS_OUTPUT_DIR": str(base / "outputs"),
+                        # random caseloads, so the run is the same locally and in CI (ip90 scores are not committed)
+                        "THREATS_CASELOAD_SCORES": str(base / "no_scores.csv")}
     logs = {}
     for step in STEPS:
         p = subprocess.run([sys.executable, "-W", "ignore", "-m", *step], env=env, capture_output=True, text=True,

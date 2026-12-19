@@ -80,6 +80,10 @@ def main():
     known = truth.label.isin(C.ATTACK_TYPES).to_numpy()
     assert not (~known & (tr | va)).any(), "novel attacks must not leak into train/valid"
     classes = C.ATTACK_TYPES
+    missing = sorted(set(classes) - set(truth.label[tr]))
+    if missing:
+        raise SystemExit(f"No training-window (days 1-{C.TRAIN_DAYS - 1}) examples of {missing}; "
+                         "regenerate the events with another --seed or a larger --scale.")
     y = truth.label.map({c: i for i, c in enumerate(classes)})
     Xf = X[FEATURES]
 

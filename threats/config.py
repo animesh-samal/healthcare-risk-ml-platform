@@ -22,6 +22,10 @@ CAMPAIGNS_PATH = DATA_DIR / "campaigns.csv"
 FEATURES_PATH = DATA_DIR / "event_features.parquet"
 REFERENCE_PATH = DATA_DIR / "reference.json"            # caseloads, provider bank accounts, usernames (the "CMDB")
 EMAILS_PATH = DATA_DIR / "emails.parquet"
+# Care managers' caseloads come from the platform's ip90 risk tiers when this file exists (it is produced by
+# mlops/run_all.sh and not committed); otherwise a random 20% of members. The two give different event streams.
+CASELOAD_SCORES_PATH = Path(os.environ.get("THREATS_CASELOAD_SCORES",
+                                           PROJECT_ROOT / "mlops" / "outputs" / "scores" / "ip90_latest.csv"))
 
 # Simulated window: 14 days. Time-based split (no shuffling): train days 0-7, valid 8-9, test 10-13.
 START = "2026-11-16T00:00:00Z"
