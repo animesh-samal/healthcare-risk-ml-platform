@@ -46,7 +46,7 @@ Individual steps (run from `healthcare_mock_data/`, or set `PYTHONPATH` to it):
 | `python -m threats.stream.detector --model-source mlflow` | Loads the `champion` models from the MLflow registry |
 | `python -m threats.check_parity` | Asserts live stream scores equal offline scores (no train/serve skew) |
 | `python -m threats.tune_rate_monitor` | Tunes the RateMonitor on days 1-9, measures it once on days 10-13 (~10 s) |
-| `python -m threats.email_threats.select_config` | Picks the email model's settings by leave-family-out CV on training families (~15 min) |
+| `python -m threats.email_threats.select_config` | Compares email model settings by leave-family-out CV on training families (~15 min) |
 | `python -m threats.email_threats.train_email` | Email model: 3 evaluation regimes, registers in MLflow |
 | `python -m threats.email_threats.score_email --json '{...}'` | Verdict, probability and top reasons for one email |
 
@@ -123,23 +123,28 @@ Parity: live stream scores equal offline scores on all 229,723 events (max diffe
 
 | Evaluation | Malicious recall | Benign FPR | Macro F1 |
 |---|---|---|---|
-| Random split (templates seen in train) | 1.00 | 0.017 | 0.986 |
-| Whole template families held out, mean of 5 draws | 1.00 | **0.064 (sd 0.11)** | 0.92 |
-| Novel attacks never trained on: quishing / device-code / polished VEC | 1.00 / 0.53 / **0.00** | 0.010 | |
+| Random split (templates seen in train) | 1.00 | 0.015 | 0.985 |
+| Whole template families held out, mean of 5 draws | 1.00 | **0.37 (sd 0.16)** | 0.78 |
+| Novel attacks never trained on: quishing / device-code / polished VEC | 1.00 / 1.00 / 1.00 | 0.010 | |
 
-The family-held-out false-positive rate was 0.37 (sd 0.16) in the first version. The cause: the model learned that
+**Experiment: sender-context model (not the champion).** Most of the 0.37 comes from two causes: the model learned that
 payment and password words mean an attack, so whole families of new legitimate mail (EFT confirmations, claim status
-notices) were flagged, and a threshold set on templates it had already seen was far too low (0.005). Two changes fixed
-most of it: **sender-context features** (topic words multiplied by "not an established, authenticated partner") and
-stronger regularisation (C 0.5 → 0.05). Both were chosen by leave-family-out cross-validation inside the training families
-(`python -m threats.email_threats.select_config`, report in `outputs/email_selection.md`); the held-out families were not
-used to choose. One draw still has a 0.27 false-positive rate, because benign EFT confirmations and e-signature notices
-are both held out there and nothing like them is left to learn from.
+notices) are flagged, and a threshold set on templates it had already seen is far too low (0.005). Adding
+**sender-context features** (topic words multiplied by "not an established, authenticated partner") and stronger
+regularisation (C 0.5 → 0.05) was chosen by leave-family-out cross-validation inside the training families
+(`python -m threats.email_threats.select_config`, report in `outputs/email_selection.md`; the held-out families were not
+used to choose). On the same held-out families it measures:
 
-**The trade-off:** the first version caught all novel attacks (1.00); this one catches 0.51. Polished vendor-compromise
-(VEC) emails come from a real partner's authenticated mailbox, and the model now trusts that context, so it misses all
-150. That matches how VEC works in practice: it is stopped by out-of-band verification of payment changes, not by content
-filters (see `email_threats/RESEARCH.md`).
+| Model | Family-held-out benign FPR | Family-held-out recall | Novel: quishing / device-code / polished VEC |
+|---|---|---|---|
+| Champion (C=0.5, no sender context) | 0.37 (sd 0.16) | 1.00 | 1.00 / 1.00 / 1.00 |
+| Experiment (C=0.05 + sender context) | **0.064 (sd 0.11)** | 1.00 | 1.00 / 0.53 / **0.00** |
+
+The experiment is not shipped. It trusts authenticated partners, so polished vendor-compromise (VEC) emails sent from a
+real partner's mailbox pass (0 of 150), and novel-attack recall falls from 1.00 to 0.51. Missing an attack costs more
+than an extra analyst review, so the champion keeps its higher false-positive rate. A production setup would pair the
+lower-noise model with out-of-band verification of every payment change, which is how VEC is stopped in practice
+(see `email_threats/RESEARCH.md`). Train it with `EmailModel(C_reg=0.05, use_context=True)`.
 
 ## Honest limits
 
@@ -153,9 +158,9 @@ filters (see `email_threats/RESEARCH.md`).
    `fetch_max_wait_ms=20`), so expect higher numbers.
 4. **Isolation Forest is a weak backstop at this alert budget** (recall 0.06). Its AUPRC (0.96) shows that the ranking is
    good; it is kept to surface oddities, not as a primary detector.
-5. **Email: trusting authenticated partners has a cost.** Polished VEC and some device-code phishing from established
-   senders now pass (see the trade-off above). Quishing is still caught because of its attachment tells, which real
-   attackers can drop.
+5. **Email novel-attack recall is optimistic.** The synthetic quishing, device-code and VEC emails still carry header or
+   lexical tells. Real polished VEC from a compromised vendor would not; the sender-context experiment above shows what
+   happens once the model learns to trust authenticated senders. See `email_threats/RESEARCH.md`.
 6. **Thresholds and the classifier's threshold are stored in `artifacts/stream_models.joblib`.** `--model-source mlflow`
    takes the models from the registry but the thresholds from that file.
 

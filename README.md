@@ -54,10 +54,10 @@ confidence interval is wide.
   the training and validation days only, flagged both of its campaigns 4.5 and 6.5 minutes after they started.
 - 5,000 events/s sustained with p95 decision latency of 67-69 ms, on one process with an in-process message bus.
   Kafka would add latency; the Kafka path has not been run.
-- Email classifier: on whole template families held out of training, malicious recall is 1.00 at a benign
-  false-positive rate of 0.064 (down from 0.37 in the first version, after adding sender-context features chosen by
-  cross-validation on the training families only). The trade-off: polished vendor-compromise emails from a real,
-  authenticated partner now pass, so novel-attack recall is 0.51.
+- Email classifier: on held-out template families, malicious recall stays at 1.00 but the benign false-positive rate
+  rises to 0.37. New legitimate mail is the hard case. An experimental sender-context model, chosen by cross-validation
+  on the training families only, cuts that rate to 0.064 but lets polished vendor-compromise emails from real partners
+  through (novel-attack recall 0.51 vs 1.00), so it is documented and not shipped.
 
 ## Run it
 
@@ -96,7 +96,7 @@ GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`]
   - **Threat detector:** sliding windows expire correctly, a row's features never depend on later events, streaming
     and batch replay give identical vectors, each signature rule fires on a hand-built attack and stays quiet on benign
     traffic, the rate monitor flags spikes and does not learn a long attack as normal, alert de-duplication.
-  - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender context.
+  - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender-context features.
   - **Metrics:** the dashboard's numpy AUROC / average precision / Brier match scikit-learn; Gini and PSI behave.
 - The Databricks PySpark feature code is checked against the pandas feature table on local Spark
   (`databricks/tests/test_parity.py`: 101 of 101 columns match on 5,000 members).

@@ -9,4 +9,4 @@ Choice made on `inner_recall_at_1pct_fpr` only (out-of-family predictions on tra
 | C=0.5 + sender context              |                      0.673 |                                   0.133 |                                      0.17  |                                   1 |
 | C=0.05 + sender context             |                      0.733 |                                   0.064 |                                      0.114 |                                   1 |
 
-Winner: **C=0.05 + sender context**
+Best on inner CV: **C=0.05 + sender context**. Not shipped as the champion: it misses polished vendor-compromise email (see threats/README.md).

@@ -27,11 +27,12 @@ STRUCT = ["spf_fail", "dkim_missing", "dmarc_fail", "from_freemail", "from_trust
           "display_has_org_word", "n_urls", "url_ip_literal", "url_shortener", "url_punycode", "url_off_domain",
           "attach_risk", "attach_image_only", "n_urgency", "n_payment", "n_creds", "has_phone", "phone_no_url",
           "device_code_lure", "body_len_log", "short_body_with_attachment"]
-# Sender context: the same topic words ("update your EFT", "reset your password") are routine from an established,
-# authenticated partner and suspicious from anyone else. Without these interactions the model learned "payment words
-# mean BEC" and flagged unseen legitimate families (benign false-positive rate 0.37 with families held out).
+# Sender context (experimental, used only with EmailModel(use_context=True)): the same topic words ("update your EFT",
+# "reset your password") are routine from an established, authenticated partner and suspicious from anyone else.
+# Without them the champion learned "payment words mean BEC" and flags unseen legitimate families.
 CONTEXT_TOPICS = ["n_payment", "n_creds", "n_urgency", "has_phone", "attach_risk", "url_off_domain"]
 CONTEXT = ["established_sender"] + [f"{c}_x_unestablished" for c in CONTEXT_TOPICS]
+BASE_STRUCT = list(STRUCT)                     # what the champion and the LightGBM challenger use
 STRUCT = STRUCT + CONTEXT
 
 

@@ -1,4 +1,4 @@
-"""Choose the email model's configuration without looking at the held-out template families.
+"""Compare email model configurations without looking at the held-out template families.
 
 For each of the 5 family-held-out draws used in train_email.py, only the *training* families are used here: they are
 split 4 ways by family (GroupKFold), each candidate is trained on 3 groups and scored on the 4th, and the candidate's
@@ -75,7 +75,8 @@ def main():
           "Choice made on `inner_recall_at_1pct_fpr` only (out-of-family predictions on training families). "
           "The `outer_*` columns are the held-out families of train_email.py: reported, **not used to choose**.", "",
           summ.rename(columns={c: c + " (not used to choose)" for c in summ.columns if c.startswith("outer")}).to_markdown(), "",
-          f"Winner: **{winner}**", ""]
+          f"Best on inner CV: **{winner}**. Not shipped as the champion: it misses polished vendor-compromise email "
+          "(see threats/README.md).", ""]
     (C.OUTPUT_DIR / "email_selection.md").write_text("\n".join(md))
     print("\n".join(md))
 

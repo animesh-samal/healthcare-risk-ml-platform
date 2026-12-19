@@ -15,9 +15,10 @@ from threats.email_threats.features import CONTEXT, STRUCT, structured, text_of
 class EmailModel:
     """Picklable model: text vectorizers + scaler + logistic regression, with a malicious threshold and explanations."""
 
-    # C_reg=0.05 (was 0.5) and the sender-context features were chosen by leave-family-out cross-validation inside the
-    # training families (threats/email_threats/select_config.py); the held-out families were not used to choose them.
-    def __init__(self, C_reg=0.05, struct_weight=3.0, use_context=True):
+    # Champion: C_reg=0.5 without sender context. EmailModel(C_reg=0.05, use_context=True) is the experiment in
+    # threats/email_threats/select_config.py: far fewer false positives on unseen legitimate mail, but it trusts
+    # authenticated partners and so misses polished vendor-compromise email. Kept off by choice (see threats/README.md).
+    def __init__(self, C_reg=0.5, struct_weight=3.0, use_context=False):
         self.text = FeatureUnion([
             ("word", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=40000, sublinear_tf=True)),
             ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=60000, sublinear_tf=True))])
