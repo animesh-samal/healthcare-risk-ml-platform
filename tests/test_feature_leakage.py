@@ -77,3 +77,27 @@ def test_feature_schema(raw_tables):
     assert list(f.columns) == ["member_id", "index_date", *cohort.FEATURES]
     assert len(cohort.FEATURES) == len(cohort.EXPECTED_COLUMNS) + 2  # + months_enrolled, plan_type
     assert f.member_id.is_unique
+
+
+# --- the published feature table (build_features.py, index date 2026-07-01) --------------------------------------
+def _bf_tables(t):
+    """build_features.py joins claims_dx to the claim headers itself, so give it the raw claims_dx columns."""
+    return t | {"claims_dx": t["claims_dx"][["claim_id", "dx_seq", "icd10"]]}
+
+
+def test_published_feature_table_ignores_everything_after_index_date(full_tables):
+    """All 5,000 members: only 8 stays span the index date, so a sample could miss them."""
+    import build_features as bf
+    full, _ = bf.build(_bf_tables(full_tables), write=False)
+    past, _ = bf.build(_bf_tables(_truncate(full_tables, bf.IDX)), write=False)
+    pd.testing.assert_frame_equal(full, past, check_dtype=False)
+
+
+def test_published_feature_table_is_up_to_date():
+    """data/features/member_features.csv must be what build_features.py produces from data/raw today."""
+    import build_features as bf
+    from conftest import ROOT
+    fresh, _ = bf.build(write=False)
+    saved = pd.read_csv(ROOT / "data" / "features" / "member_features.csv", index_col="member_id")
+    num = fresh.select_dtypes("number").columns
+    pd.testing.assert_frame_equal(fresh[num].astype(float), saved[num].astype(float), check_exact=False, rtol=1e-6)

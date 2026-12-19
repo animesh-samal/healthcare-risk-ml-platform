@@ -9,9 +9,15 @@ sys.path.insert(0, str(ROOT))
 
 
 @pytest.fixture(scope="session")
-def raw_tables():
-    """v1 raw tables, cut to a 600-member sample so the leakage tests run in seconds."""
+def full_tables():
+    """All v1 raw tables (5,000 members)."""
     from models import cohort
-    t = cohort.load_tables()
+    return cohort.load_tables()
+
+
+@pytest.fixture(scope="session")
+def raw_tables(full_tables):
+    """v1 raw tables, cut to a 600-member sample so the leakage tests run in seconds."""
+    t = full_tables
     keep = set(t["members"].member_id.sample(600, random_state=0))
     return {k: v[v.member_id.isin(keep)].reset_index(drop=True) for k, v in t.items()}

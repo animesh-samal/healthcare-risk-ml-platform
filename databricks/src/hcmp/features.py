@@ -169,7 +169,11 @@ def build_member_features(t: dict[str, DataFrame], index_date: str, ref: dict[st
     m = (members if members is not None else enrolled_members(t, index_date)).select(
         "member_id", "birth_date", "gender", "ethnicity")
     ch = t["claims_header"]
-    pre = ch.filter(F.col("service_from") < idx)
+    # A stay still open on the index date: count only the days before it, and its discharge is not known yet.
+    open_stay = F.col("service_to") >= idx
+    pre = (ch.filter(F.col("service_from") < idx)
+           .withColumn("discharge_status", F.when(open_stay, F.lit(None).cast("string")).otherwise(F.col("discharge_status")))
+           .withColumn("service_to", F.when(open_stay, idx).otherwise(F.col("service_to"))))
     sf = F.col("service_from")
     is_ed, is_op, is_ip = (F.col("claim_type") == k for k in ("ED", "OP", "IP"))
     windows = {"6mo": d6, "12mo": d12}
@@ -270,7 +274,7 @@ def build_member_features(t: dict[str, DataFrame], index_date: str, ref: dict[st
     vitals = _latest_by_name(t["vitals"], "obs_date", "vital_name", list(R.VITALS), "vital_", d12, idx)
 
     # --- HOSPITAL lab components: last hemoglobin / sodium in the 7 days up to the index discharge ---
-    lab_src = t["labs"].filter(F.col("lab_name").isin("hemoglobin", "sodium"))
+    lab_src = t["labs"].filter(F.col("lab_name").isin("hemoglobin", "sodium") & (F.col("result_date") < idx))
     order = F.struct("result_date", "_row_id") if "_row_id" in lab_src.columns else F.col("result_date")
     dlabs = (lab_src.join(idx_ep.select("member_id", "idx_end"), "member_id")
              .filter((F.col("result_date") <= F.col("idx_end")) & (F.col("result_date") >= F.date_sub("idx_end", 7)))
