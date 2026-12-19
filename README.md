@@ -61,7 +61,8 @@ confidence interval is wide.
 
 ## Run it
 
-Python 3.11+ (tested on 3.13).
+Python 3.11+ (tested on 3.13). For the exact library versions the results were checked with, add `-c constraints.txt`
+to any `pip install` below.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
