@@ -127,7 +127,7 @@ Parity: live stream scores equal offline scores on all 229,723 events (max diffe
 | Whole template families held out, mean of 5 draws | 1.00 | **0.37 (sd 0.16)** | 0.78 |
 | Novel attacks never trained on: quishing / device-code / polished VEC | 1.00 / 1.00 / 1.00 | 0.010 | |
 
-**Experiment: sender-context model (not the champion).** Most of the 0.37 comes from two causes: the model learned that
+**Experiment: sender-context model (not the champion).** The 0.37 has two causes we could trace: the model learned that
 payment and password words mean an attack, so whole families of new legitimate mail (EFT confirmations, claim status
 notices) are flagged, and a threshold set on templates it had already seen is far too low (0.005). Adding
 **sender-context features** (topic words multiplied by "not an established, authenticated partner") and stronger

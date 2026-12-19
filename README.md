@@ -90,7 +90,7 @@ Each folder's README has the exact commands, options and limits.
 
 GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
-- `ruff` lint, and `pytest` on Python 3.11 and 3.13 (`pip install -r requirements-dev.txt && pytest`, about 6 s):
+- `ruff` lint, and `pytest` on Python 3.11 and 3.13 (`pip install -r requirements-dev.txt && pytest`, about a minute):
   - **Leakage:** features as of an index date are recomputed after deleting, or scrambling, every claim, lab and vital
     dated on or after it, for both the model cohorts (`models/cohort.py`, three index dates) and the published table
     (`build_features.py`, all 5,000 members). Any difference fails the test; removing the open-stay cap makes them fail.
@@ -102,11 +102,11 @@ GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`]
     the in-process bus and check that live scores equal offline scores, all in a temporary folder.
   - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender-context features.
   - **Metrics:** the dashboard's numpy AUROC / average precision / Brier match scikit-learn; Gini and PSI behave.
-  - **MLOps registry (separate job, needs MLflow):** in a throwaway MLflow store, train a champion and a challenger,
-    run the gated promotion, force a promotion and roll back, checking that the `champion` / `challenger` /
-    `previous_champion` aliases move as documented.
   - **Dashboard:** all four pages of the live Streamlit app render from the committed v1 and v2 data with no exception
     (Streamlit `AppTest`), so a push to main cannot silently break the public demo.
+- MLOps registry (own job, installs MLflow): in a throwaway MLflow store, train a champion and a challenger, run the
+  gated promotion, force a promotion and roll back, checking that the `champion` / `challenger` / `previous_champion`
+  aliases move as documented (`tests/test_mlops_registry.py`).
 - The Databricks PySpark feature code is checked against the pandas feature table on local Spark
   (`databricks/tests/test_parity.py`: 101 of 101 columns match on 5,000 members).
 
