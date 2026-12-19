@@ -8,3 +8,6 @@ lightgbm>=4.0
 joblib
 pytest>=8
 ruff>=0.6
+# dashboard smoke test (same Streamlit version as the live deployment)
+streamlit==1.68.0
+plotly>=5.20
