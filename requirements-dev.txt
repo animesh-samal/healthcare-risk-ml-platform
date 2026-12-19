@@ -6,6 +6,7 @@ scipy
 scikit-learn>=1.4
 lightgbm>=4.0
 joblib
+tabulate
 pytest>=8
 ruff>=0.6
 # dashboard smoke test (same Streamlit version as the live deployment)
