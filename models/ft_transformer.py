@@ -8,7 +8,6 @@ in claims data). A [CLS] token goes through a small Transformer encoder and a li
 Binary targets: BCE loss. Cost: Tweedie deviance (power 1.5) on a log link, matching the GBM objective.
 """
 import numpy as np
-import pandas as pd
 import torch
 from torch import nn
 from sklearn.preprocessing import QuantileTransformer

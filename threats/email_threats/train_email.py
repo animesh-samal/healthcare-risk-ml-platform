@@ -25,8 +25,14 @@ from sklearn.metrics import average_precision_score, classification_report, f1_s
 from sklearn.model_selection import train_test_split
 
 from threats import config as C
-from threats.email_threats.features import structured
+from threats.email_threats.features import BASE_STRUCT
+from threats.email_threats.features import structured as _structured
 from threats.email_threats.model import EmailModel
+
+def structured(df):
+    """Header features for the LightGBM challenger (without the experimental sender-context columns)."""
+    return _structured(df)[BASE_STRUCT]
+
 
 CLASSES = ["benign", "credential_phish", "bec_payment", "malware", "callback_phish"]
 

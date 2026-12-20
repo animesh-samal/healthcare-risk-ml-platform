@@ -1,5 +1,7 @@
 # Healthcare risk ML platform (synthetic payer data)
 
+[![CI](https://github.com/animesh-samal/healthcare-risk-ml-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/animesh-samal/healthcare-risk-ml-platform/actions/workflows/ci.yml)
+
 An end-to-end care-management risk platform built on **fully synthetic** health-plan data: a mock claims / labs /
 vitals generator, a 101-column member feature table, supervised risk models with SHAP explanations, an MLflow MLOps
 layer, a Databricks (Delta + Unity Catalog + Workflows) port, a care-manager dashboard, and a real-time
@@ -48,16 +50,19 @@ confidence interval is wide.
 **Threat detection** (test window of 229,723 events, details in [`threats/README.md`](threats/README.md)):
 
 - LightGBM attack classifier: precision 0.97, recall 0.88, AUPRC 0.98. All 26 of 26 test attack campaigns raised an alert.
-- An attack variant never seen in training was caught at recall 0.51 by the classifier; the EWMA rate monitor flagged it
-  about 6 minutes after it started (this monitor was tuned with the test window in view, so that number is optimistic).
+- An attack variant never seen in training was caught at recall 0.51 by the classifier. The EWMA rate monitor, tuned on
+  the training and validation days only, flagged both of its campaigns 4.5 and 6.5 minutes after they started.
 - 5,000 events/s sustained with p95 decision latency of 67-69 ms, on one process with an in-process message bus.
   Kafka would add latency; the Kafka path has not been run.
 - Email classifier: on held-out template families, malicious recall stays at 1.00 but the benign false-positive rate
-  rises to 0.37. New legitimate mail is the hard case.
+  rises to 0.37. New legitimate mail is the hard case. An experimental sender-context model, chosen by cross-validation
+  on the training families only, cuts that rate to 0.064 but lets polished vendor-compromise emails from real partners
+  through (novel-attack recall 0.51 vs 1.00), so it is documented and not shipped.
 
 ## Run it
 
-Python 3.11+ (tested on 3.13).
+Python 3.11+ (tested on 3.13). For the exact library versions the results were checked with, add `-c constraints.txt`
+to any `pip install` below.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -80,6 +85,31 @@ pip install -r threats/requirements.txt && bash threats/run_all.sh
 ```
 
 Each folder's README has the exact commands, options and limits.
+
+## Tests and CI
+
+GitHub Actions runs on every push and pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+
+- `ruff` lint, and `pytest` on Python 3.11 and 3.13 (`pip install -r requirements-dev.txt && pytest`, about a minute):
+  - **Leakage:** features as of an index date are recomputed after deleting, or scrambling, every claim, lab and vital
+    dated on or after it, for both the model cohorts (`models/cohort.py`, three index dates) and the published table
+    (`build_features.py`, all 5,000 members). Any difference fails the test; removing the open-stay cap makes them fail.
+    A further test checks that `data/features/` is exactly what `build_features.py` produces today.
+  - **Threat detector:** sliding windows expire correctly, a row's features never depend on later events, streaming
+    and batch replay give identical vectors, each signature rule fires on a hand-built attack and stays quiet on benign
+    traffic, the rate monitor flags spikes and does not learn a long attack as normal, alert de-duplication.
+  - **Threat pipeline end to end (~20 s):** generate a smaller event stream, featurize, train, run the live detector on
+    the in-process bus and check that live scores equal offline scores, all in a temporary folder. It also floods the
+    test days with fake attacks and checks that the rate monitor's tuned setting does not change.
+  - **Email features:** lookalike domains, header authentication, URL and attachment signals, sender-context features.
+  - **Metrics:** the dashboard's numpy AUROC / average precision / Brier match scikit-learn; Gini and PSI behave.
+  - **Dashboard:** all four pages of the live Streamlit app render from the committed v1 and v2 data with no exception
+    (Streamlit `AppTest`), so a push to main cannot silently break the public demo.
+- MLOps registry (own job, installs MLflow): in a throwaway MLflow store, train a champion and a challenger, run the
+  gated promotion, force a promotion and roll back, checking that the `champion` / `challenger` / `previous_champion`
+  aliases move as documented (`tests/test_mlops_registry.py`).
+- The Databricks PySpark feature code is checked against the pandas feature table on local Spark
+  (`databricks/tests/test_parity.py`: 101 of 101 columns match on 5,000 members).
 
 ## What the repository leaves out
 

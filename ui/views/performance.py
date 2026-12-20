@@ -88,7 +88,7 @@ if T.kind == "prob":
             fig.add_scatter(x=fx, y=ty, mode="lines", name=mname(m), line=dict(color=col, width=2),
                             hovertemplate=mname(m) + "<br>FPR %{x:.2f}, TPR %{y:.2f}<extra></extra>")
         fig.update_layout(height=340, title="ROC curve", xaxis_title="False positive rate", yaxis_title="True positive rate")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     with b:
         fig = go.Figure()
         for m, col in pair:
@@ -100,7 +100,7 @@ if T.kind == "prob":
                       annotation_text=f"base rate {base:.1%}", annotation_font_color=theme.INK2)
         fig.update_layout(height=340, title="Precision–recall", xaxis_title="Recall", yaxis_title="Precision",
                           yaxis_range=[0, 1])
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     with c:
         cal = M.calibration_deciles(y, p)
         mx = float(max(cal["predicted"].max(), cal["observed"].max()) * 1.05)
@@ -112,7 +112,7 @@ if T.kind == "prob":
                         hovertemplate="Decile %{customdata}<br>Predicted %{x:.1%}<br>Observed %{y:.1%}<extra></extra>")
         fig.update_layout(height=340, title="Calibration by decile (champion)", xaxis_tickformat=".0%",
                           yaxis_tickformat=".0%", xaxis_title="Mean predicted", yaxis_title="Observed rate")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     st.subheader("Champion against baselines")
     rows = []
@@ -123,7 +123,7 @@ if T.kind == "prob":
         rows.append({"Model": mname(m), "Role": role(m),
                      "AUROC": M.auroc(ys, ps), "AUROC 95% CI": ci(m, "auroc") or "",
                      "AUPRC": M.average_precision(ys, ps), "Precision @ top 5%": 100 * M.precision_at(ys, ps_j, .05)})
-    st.dataframe(pd.DataFrame(rows).sort_values("AUROC", ascending=False), hide_index=True, use_container_width=True,
+    st.dataframe(pd.DataFrame(rows).sort_values("AUROC", ascending=False), hide_index=True, width="stretch",
                  column_config={"AUROC": st.column_config.NumberColumn(format="%.3f"),
                                 "AUPRC": st.column_config.NumberColumn(format="%.3f"),
                                 "Precision @ top 5%": st.column_config.NumberColumn(format="%.1f%%")})
@@ -143,7 +143,7 @@ if T.kind == "prob":
         rows.append({"Group": key, "Rows": len(s), "Events": int(ys.sum()), "AUROC": M.auroc(ys, ps),
                      "Mean predicted": 100 * ps.mean(), "Observed rate": 100 * ys.mean(),
                      "Share in top 5%": 100 * (ps >= cut).mean()})
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
                  column_config={"AUROC": st.column_config.NumberColumn(format="%.3f"),
                                 "Mean predicted": st.column_config.NumberColumn(format="%.1f%%"),
                                 "Observed rate": st.column_config.NumberColumn(format="%.1f%%"),
@@ -163,7 +163,7 @@ else:
     fig.update_layout(barmode="group", height=360, yaxis_tickprefix="$", xaxis_title="Prediction decile (10 = highest)",
                       yaxis_title="Mean cost per row", title=f"Mean predicted vs actual cost by decile ({mname(champ)})",
                       xaxis_dtick=1)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.subheader("Champion against baselines")
     rows = []
     for m in models:
@@ -172,7 +172,7 @@ else:
         rows.append({"Model": mname(m), "Role": role(m),
                      "Gini": M.gini(ys, ps), "Top 5% capture": 100 * M.capture_at(ys, ps, .05),
                      "MAE": np.mean(np.abs(ys - ps)), "Predicted / actual": ps.sum() / ys.sum()})
-    st.dataframe(pd.DataFrame(rows).sort_values("Gini", ascending=False), hide_index=True, use_container_width=True,
+    st.dataframe(pd.DataFrame(rows).sort_values("Gini", ascending=False), hide_index=True, width="stretch",
                  column_config={"Gini": st.column_config.NumberColumn(format="%.3f"),
                                 "Top 5% capture": st.column_config.NumberColumn(format="%.1f%%"),
                                 "MAE": st.column_config.NumberColumn(format="$%.0f"),
